@@ -12,7 +12,7 @@ interface SaveImportDialogProps {
   onClose: () => void;
   initialLocation: SaveDirectoryPreference | null;
   onLocationChange: (location: SaveDirectoryPreference) => void;
-  onLoaded: (save: DecodedSave) => void;
+  onLoaded: (save: DecodedSave, source?: 'profile') => void;
   onUseWoodcuttingXp: (xp: number) => void;
 }
 
@@ -185,7 +185,7 @@ function SaveImportDialog({ onClose, initialLocation, onLocationChange, onLoaded
 
   function loadSavedProfile(profile: CharacterProfile) {
     setDecoded(profile.data);
-    onLoaded(profile.data);
+    onLoaded(profile.data, 'profile');
     setProfileMessage(null);
   }
 

@@ -65,11 +65,12 @@ To run the frontend tests, use `npm.cmd test`.
 - Hypothetical flat and percentage XP modifiers.
 - Read-only `.sav` and Base64 save-string decoding for the tested version-32 sample layout.
 - Choose a save directory, select a `save_*.sav`, and reread that same file with the refresh control.
-- Optional Settings checkbox refreshes the selected save immediately when enabled and every 5 minutes while the desktop app is open.
+- Optional auto-refresh rereads the selected save immediately when enabled and then at the interval set in Settings. The default is 300 seconds (5 minutes).
 - The directory/file preference is stored locally. Decoded character data stays session-only unless explicitly saved as a profile.
-- Character profiles are Zod-validated and stored locally in IndexedDB; they can be loaded, refreshed by rereading, or deleted.
+- The Character profiles menu lists locally saved characters and lets you save or update the active character, switch profiles, import another save, or delete a saved profile. Loading a stored profile pauses automatic save rereads until you refresh the selected file or import a save.
 - Release version-32 saves supply supported Woodcutting toolbelt, shop, Deedree, and Mastery Guild modifiers.
 - Expected secondary drops include nests, sticks, and seeds. Temporary effects still need verification.
-- The Resource Planner builds an inventory-aware recipe tree and checklist. It accounts for whole batches, shared stock, surplus, external inputs, shop currency costs, and optional random-yield estimates.
+- The Resource Planner builds an inventory-aware recipe tree and checklist. It accounts for whole batches, shared stock, surplus, external inputs, shop currency costs, and optional random-yield estimates. Smelting goals include bank-aware mining time for missing ores and Coal, including plans such as Dawnsteel Bars.
+- The Game Database searches bundled items and actions, shows known sources and uses, and links to calculators and supported Resource Planner targets. It also includes the skill catalog and XP table.
 
 See [docs/implementation-checklist.md](docs/implementation-checklist.md) for what is implemented and what remains.

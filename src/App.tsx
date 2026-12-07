@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { version as plannerVersion } from '../package.json';
 import { calculateActionPlan, type CalculationResult, type SkillAction } from './calculator';
 import { AgilityModifierFields, AgilityObstacleSummary, AgilityTechniqueFields, startingAgilityXp, type AgilitySettings } from './components/AgilityFields';
+import CharacterProfilesView from './components/CharacterProfilesView';
 import CombatCalculator from './components/CombatCalculator';
 import FarmingCalculator from './components/FarmingCalculator';
 import RanchingCalculator from './components/RanchingCalculator';
@@ -30,23 +31,59 @@ import { levelForXp, xpAtLevel, xpAtLevelTable, xpTableSource } from './data/xp-
 import type { DecodedSave, LoadedSave, SaveDirectoryPreference } from './schemas/save';
 
 const ResourcePlannerView = lazy(() => import('./components/ResourcePlannerView'));
+const GameDatabaseView = lazy(() => import('./components/GameDatabaseView'));
 
 const navigation = [
-  { label: 'Dashboard', icon: Activity, active: true },
-  { label: 'Skill calculator', icon: ChartNoAxesCombined, active: true },
-  { label: 'Action comparison', icon: ListChecks, disabled: true },
-  { label: 'Resource planner', icon: Boxes, active: true },
-  { label: 'Progression plans', icon: BookOpen, disabled: true },
-  { label: 'Character profiles', icon: UserRound, disabled: true },
-  { label: 'Game database', icon: Search, disabled: true },
-  { label: 'Settings', icon: Cog },
-];
+  { label: 'Dashboard', icon: Activity, view: 'dashboard' },
+  { label: 'Skill calculator', icon: ChartNoAxesCombined, view: 'calculator' },
+  { label: 'Action comparison', icon: ListChecks, view: null },
+  { label: 'Resource planner', icon: Boxes, view: 'resources' },
+  { label: 'Progression plans', icon: BookOpen, view: null },
+  { label: 'Character profiles', icon: UserRound, view: 'profiles' },
+  { label: 'Game database', icon: Search, view: 'database' },
+  { label: 'Settings', icon: Cog, view: 'settings' },
+] as const;
+type PlannerView = NonNullable<(typeof navigation)[number]['view']>;
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const chanceFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 const saveLocationKey = 'melvor-idle-2-planner.save-location';
 const autoRefreshKey = 'melvor-idle-2-planner.auto-refresh';
-const autoRefreshIntervalMs = 5 * 60 * 1000;
+const autoRefreshSecondsKey = 'melvor-idle-2-planner.auto-refresh-seconds';
+const colorSchemeKey = 'melvor-idle-2-planner.color-scheme';
+const defaultAutoRefreshSeconds = 300;
+const maxAutoRefreshSeconds = Math.floor(2_147_483_647 / 1000); // Browser timers use signed 32-bit millisecond delays.
+
+function isValidRefreshInterval(seconds: number): boolean {
+  return Number.isInteger(seconds) && seconds >= 1 && seconds <= maxAutoRefreshSeconds;
+}
+
+function readAutoRefreshSeconds(): number {
+  try {
+    const seconds = Number(localStorage.getItem(autoRefreshSecondsKey));
+    if (isValidRefreshInterval(seconds)) return seconds;
+  } catch {
+    // Fall back to the default if local storage is unavailable.
+  }
+  return defaultAutoRefreshSeconds;
+}
+
+const colorSchemes = [
+  { id: 'forest', label: 'Forest (default)' },
+  { id: 'midnight', label: 'Midnight blue' },
+  { id: 'ember', label: 'Ember' },
+  { id: 'high-contrast', label: 'High contrast' },
+] as const;
+type ColorScheme = (typeof colorSchemes)[number]['id'];
+
+function readColorScheme(): ColorScheme {
+  try {
+    const stored = localStorage.getItem(colorSchemeKey);
+    return colorSchemes.find(({ id }) => id === stored)?.id ?? 'forest';
+  } catch {
+    return 'forest';
+  }
+}
 
 function readSaveLocation(): SaveDirectoryPreference | null {
   try {
@@ -153,9 +190,18 @@ function App() {
   const [saveImportOpen, setSaveImportOpen] = useState(false);
   const [saveLocation, setSaveLocation] = useState<SaveDirectoryPreference | null>(readSaveLocation);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(readAutoRefreshPreference);
-  const [activeView, setActiveView] = useState<'dashboard' | 'calculator' | 'resources' | 'settings'>('dashboard');
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(readAutoRefreshSeconds);
+  const [refreshIntervalDraft, setRefreshIntervalDraft] = useState<string | null>(null);
+  const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<PlannerView>('dashboard');
+  const [resourceTargetId, setResourceTargetId] = useState<string>();
+  const [passiveAction, setPassiveAction] = useState<{ skill: 'Farming' | 'Ranching'; id: string }>();
+  const [colorScheme, setColorScheme] = useState(readColorScheme);
+  const [colorSchemeError, setColorSchemeError] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<SkillId>('Woodcutting');
   const [importedSave, setImportedSave] = useState<DecodedSave | null>(null);
+  const [usingSavedProfile, setUsingSavedProfile] = useState(false);
+  const characterSelection = useRef({ revision: 0, source: 'save' as 'save' | 'profile' });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshingSave, setRefreshingSave] = useState(false);
   const refreshInProgress = useRef(false);
@@ -335,8 +381,11 @@ function App() {
     setTraining((current) => ({ ...current, [skill]: { ...current[skill], ...values } }));
   }
 
-  function loadCharacter(save: DecodedSave) {
+  function loadCharacter(save: DecodedSave, source: 'save' | 'profile' = 'save') {
+    characterSelection.current = { revision: characterSelection.current.revision + 1, source };
+    setUsingSavedProfile(source === 'profile');
     setImportedSave(save);
+    setRefreshError(null);
     setTraining((current) => {
       const next = { ...current };
       for (const skill of Object.keys(next) as CalculatorSkill[]) {
@@ -352,15 +401,20 @@ function App() {
     });
   }
 
-  function openSkill(id: SkillId) {
-    if (hasCalculator(id) && skillProgress(importedSave?.skills ?? [], id)) {
-      updateTraining(id, { xpOverride: undefined });
+  function openSkill(id: SkillId, actionId?: string) {
+    if (hasCalculator(id)) {
+      if (skillProgress(importedSave?.skills ?? [], id)) updateTraining(id, { xpOverride: undefined });
+      if (actionId) updateTraining(id, { actionId });
     }
+    setPassiveAction(actionId && (id === 'Farming' || id === 'Ranching') ? { skill: id, id: actionId } : undefined);
     setSelectedSkill(id);
     setActiveView('calculator');
   }
 
   function updateSaveLocation(location: SaveDirectoryPreference) {
+    if (location.directory !== saveLocation?.directory || location.fileName !== saveLocation?.fileName) {
+      characterSelection.current.revision++;
+    }
     setSaveLocation(location);
     try {
       localStorage.setItem(saveLocationKey, JSON.stringify(location));
@@ -371,6 +425,8 @@ function App() {
 
   async function refreshSelectedSave(automatic = false) {
     if (!saveLocation?.directory || !saveLocation.fileName || !isTauri() || refreshInProgress.current) return;
+    if (automatic && characterSelection.current.source === 'profile') return;
+    const revision = characterSelection.current.revision;
     refreshInProgress.current = true;
     setRefreshingSave(true);
     if (!automatic) setRefreshError(null);
@@ -379,10 +435,9 @@ function App() {
         directory: saveLocation.directory,
         fileName: saveLocation.fileName,
       });
-      loadCharacter(loaded.save);
-      setRefreshError(null);
+      if (revision === characterSelection.current.revision) loadCharacter(loaded.save);
     } catch (error) {
-      setRefreshError(errorText(error));
+      if (revision === characterSelection.current.revision) setRefreshError(errorText(error));
     } finally {
       refreshInProgress.current = false;
       setRefreshingSave(false);
@@ -399,14 +454,51 @@ function App() {
     }
   }
 
+  function commitRefreshInterval() {
+    if (refreshIntervalDraft === null) return;
+    const seconds = Number(refreshIntervalDraft);
+    if (!isValidRefreshInterval(seconds)) {
+      setRefreshIntervalError(`Enter a whole number from 1 to ${numberFormat.format(maxAutoRefreshSeconds)} seconds. Auto-refresh is still set to ${numberFormat.format(autoRefreshSeconds)} seconds.`);
+      return;
+    }
+    setAutoRefreshSeconds(seconds);
+    setRefreshIntervalDraft(null);
+    try {
+      localStorage.setItem(autoRefreshSecondsKey, String(seconds));
+      setRefreshIntervalError(null);
+    } catch {
+      setRefreshIntervalError('The interval applies for this session. It could not be saved on this device.');
+    }
+  }
+
+  function updateColorScheme(value: string) {
+    const scheme = colorSchemes.find(({ id }) => id === value);
+    if (!scheme) return;
+    setColorScheme(scheme.id);
+    try {
+      localStorage.setItem(colorSchemeKey, scheme.id);
+      setColorSchemeError(false);
+    } catch {
+      setColorSchemeError(true);
+    }
+  }
+
   useEffect(() => {
-    if (!autoRefreshEnabled || !saveLocation?.directory || !saveLocation.fileName || !isTauri()) return undefined;
-    void refreshSelectedSave(true);
+    document.documentElement.dataset.theme = colorScheme;
+    return () => { delete document.documentElement.dataset.theme; };
+  }, [colorScheme]);
+
+  useEffect(() => {
+    if (autoRefreshEnabled) void refreshSelectedSave(true);
+  }, [autoRefreshEnabled, saveLocation?.directory, saveLocation?.fileName]);
+
+  useEffect(() => {
+    if (!autoRefreshEnabled || usingSavedProfile || !saveLocation?.directory || !saveLocation.fileName || !isTauri()) return undefined;
     const timerId = window.setInterval(() => {
       void refreshSelectedSave(true);
-    }, autoRefreshIntervalMs);
+    }, autoRefreshSeconds * 1000);
     return () => window.clearInterval(timerId);
-  }, [autoRefreshEnabled, saveLocation?.directory, saveLocation?.fileName]);
+  }, [autoRefreshEnabled, autoRefreshSeconds, usingSavedProfile, saveLocation?.directory, saveLocation?.fileName]);
 
   return (
     <div className="app-shell">
@@ -420,9 +512,9 @@ function App() {
         </a>
         <div className="sidebar-section-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
-          {navigation.map(({ label, icon: Icon, active, disabled }) => {
-            const view = label === 'Dashboard' ? 'dashboard' : label === 'Settings' ? 'settings' : label === 'Resource planner' ? 'resources' : 'calculator';
-            const selected = activeView === view && (active || label === 'Settings');
+          {navigation.map(({ label, icon: Icon, view }) => {
+            const disabled = view === null;
+            const selected = activeView === view;
             return (
             <a
               key={label}
@@ -433,7 +525,7 @@ function App() {
               aria-label={label}
               title={disabled ? `${label} is not implemented yet` : undefined}
               onClick={(event) => {
-                if (disabled) return;
+                if (view === null) return;
                 event.preventDefault();
                 setActiveView(view);
               }}
@@ -454,7 +546,7 @@ function App() {
 
       <main className="main-area" id={activeView}>
         <header className="topbar">
-          <div className="breadcrumbs"><span>PLANNER</span><span className="crumb-slash">/</span><strong>{activeView === 'dashboard' ? 'DASHBOARD' : activeView === 'settings' ? 'SETTINGS' : activeView === 'resources' ? 'RESOURCE PLANNER' : 'SKILL CALCULATOR'}</strong></div>
+          <div className="breadcrumbs"><span>PLANNER</span><span className="crumb-slash">/</span><strong>{navigation.find(({ view }) => view === activeView)?.label.toUpperCase()}</strong></div>
           <div className="topbar-actions">
             <span className="data-status"><span className="status-dot" /> DATASET BUILD 26724394</span>
             {importedSave && <span className="save-location-label" title={importedSave.name}>{importedSave.name}</span>}
@@ -470,10 +562,29 @@ function App() {
           onImport={() => setSaveImportOpen(true)}
           onSelect={openSkill}
           refreshError={refreshError}
+        /> : activeView === 'profiles' ? <CharacterProfilesView
+          activeSave={importedSave}
+          usingSavedProfile={usingSavedProfile}
+          autoRefreshEnabled={autoRefreshEnabled}
+          onLoad={(save) => loadCharacter(save, 'profile')}
+          onImport={() => setSaveImportOpen(true)}
         /> : activeView === 'settings' ? <div className="content-wrap settings-view">
           <section className="page-heading">
             <div className="heading-icon"><Cog size={21} /></div>
-            <div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p className="heading-subtitle">Control how this planner reads your character save.</p></div>
+            <div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p className="heading-subtitle">Customize the planner’s appearance and save refresh.</p></div>
+          </section>
+          <section className="settings-section" aria-labelledby="appearance-title">
+            <div className="settings-section-heading"><h2 id="appearance-title">Appearance</h2></div>
+            <label className="setting-row color-scheme-setting">
+              <span className="setting-copy"><strong>Color scheme</strong></span>
+              <span className="select-wrap target-select">
+                <select value={colorScheme} onChange={(event) => updateColorScheme(event.target.value)}>
+                  {colorSchemes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <ChevronDown size={16} aria-hidden="true" />
+              </span>
+            </label>
+            {colorSchemeError && <p className="setting-hint" role="status">The color scheme could not be saved on this device.</p>}
           </section>
           <section className="settings-section" aria-labelledby="save-refresh-title">
             <div className="settings-section-heading"><span className="section-kicker">SAVE SYNC</span><h2 id="save-refresh-title">Character save</h2></div>
@@ -481,14 +592,37 @@ function App() {
               <span className="setting-copy"><strong>Automatically refresh selected save</strong><small>Re-read the selected file and update imported character data while the app is open.</small></span>
               <input id="auto-refresh-save" className="setting-checkbox" type="checkbox" checked={autoRefreshEnabled} onChange={(event) => updateAutoRefresh(event.target.checked)} />
             </label>
-            <div className="setting-detail"><span>INTERVAL</span><strong>Every 5 minutes</strong></div>
+            <label className="setting-row refresh-interval-setting">
+              <span className="setting-copy"><strong>Refresh interval (seconds)</strong><small>Default is 300 seconds (5 minutes).</small></span>
+              <span className="number-input-wrap">
+                <input type="number" min="1" max={maxAutoRefreshSeconds} step="1"
+                  value={refreshIntervalDraft ?? autoRefreshSeconds}
+                  aria-invalid={refreshIntervalDraft !== null && !!refreshIntervalError}
+                  aria-describedby={refreshIntervalError ? 'refresh-interval-error' : undefined}
+                  onChange={(event) => {
+                    setRefreshIntervalDraft(event.target.value);
+                    setRefreshIntervalError(null);
+                  }}
+                  onBlur={commitRefreshInterval}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }} />
+              </span>
+            </label>
+            {refreshIntervalError && <p id="refresh-interval-error" className="setting-hint" role="status">{refreshIntervalError}</p>}
             <div className="setting-detail"><span>SELECTED FILE</span><strong>{saveLocation?.fileName || 'No save selected'}</strong></div>
             <div className="setting-detail"><span>DIRECTORY</span><strong className="setting-path">{saveLocation?.directory || 'Choose a save directory from the import button'}</strong></div>
-            {autoRefreshEnabled && (!saveLocation?.directory || !saveLocation.fileName) && <p className="setting-hint">Select a save file before automatic refresh can start.</p>}
+            {autoRefreshEnabled && (!saveLocation?.directory || !saveLocation.fileName)
+              ? <p className="setting-hint">Select a save file before automatic refresh can start.</p>
+              : autoRefreshEnabled && usingSavedProfile && <p className="setting-hint">Auto-refresh is paused while you use a saved profile.</p>}
           </section>
-          <p className="settings-privacy">The preference and selected path are stored on this device. Save data is only reread locally and is never uploaded.</p>
-        </div> : activeView === 'resources' ? <Suspense fallback={<p className="content-wrap" role="status">Loading resource planner…</p>}>
+          <p className="settings-privacy">Preferences and the selected path are stored on this device. Save data is only reread locally and is never uploaded.</p>
+        </div> : activeView === 'database' ? <Suspense fallback={<p className="content-wrap" role="status">Loading game database…</p>}>
+          <GameDatabaseView save={importedSave} formatDuration={formatDuration} onOpenSkill={openSkill}
+            onPlanItem={(itemId) => { setResourceTargetId(itemId); setActiveView('resources'); }} />
+        </Suspense> : activeView === 'resources' ? <Suspense fallback={<p className="content-wrap" role="status">Loading resource planner…</p>}>
           <ResourcePlannerView
+            initialTargetId={resourceTargetId}
             save={importedSave}
             inventoryOverrides={inventoryOverrides}
             onInventoryOverride={updateInventoryOverride}
@@ -519,8 +653,10 @@ function App() {
           {refreshError && <p className="refresh-error" role="alert">{refreshError}</p>}
 
           {isCombatSkill(selectedSkill) ? <CombatCalculator skill={selectedSkill} save={importedSave} formatDuration={formatDuration} />
-          : selectedSkill === 'Farming' ? <FarmingCalculator savedXp={selectedProgress?.xp} inventory={planningInventory} formatDuration={formatDuration} />
-          : selectedSkill === 'Ranching' ? <RanchingCalculator savedXp={selectedProgress?.xp} inventory={planningInventory}
+          : selectedSkill === 'Farming' ? <FarmingCalculator initialCropId={passiveAction?.skill === 'Farming' ? passiveAction.id : undefined}
+              savedXp={selectedProgress?.xp} inventory={planningInventory} formatDuration={formatDuration} />
+          : selectedSkill === 'Ranching' ? <RanchingCalculator initialAnimalId={passiveAction?.skill === 'Ranching' ? passiveAction.id : undefined}
+            savedXp={selectedProgress?.xp} inventory={planningInventory}
             gold={importedSave?.wallet.GoldPieces} formatDuration={formatDuration} />
           : hasCalculator(selectedSkill) ? <>
           <section className="calculator-grid" aria-label={`${selectedSkill} calculator`}>

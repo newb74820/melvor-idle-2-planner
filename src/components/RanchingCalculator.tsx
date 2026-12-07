@@ -14,13 +14,19 @@ const animals = new Map(ranchAnimals.map((animal) => [animal.id, animal]));
 const pasture = 'CowSheepEnclosureI';
 const newAnimal = (key: number, animalId: string): AnimalRow => ({ key, animalId, count: '1', age: '', happiness: '96' });
 
-export default function RanchingCalculator({ savedXp, inventory, gold, formatDuration }: {
+export default function RanchingCalculator({ initialAnimalId, savedXp, inventory, gold, formatDuration }: {
+  initialAnimalId?: string;
   savedXp?: number;
   inventory: Readonly<Record<string, number>>;
   gold?: string;
   formatDuration: (seconds: number) => string;
 }) {
-  const [rows, setRows] = useState<PenRow[]>([{ key: 0, enclosureId: pasture, animals: [newAnimal(1, 'Sheep')] }]);
+  const [rows, setRows] = useState<PenRow[]>(() => {
+    const enclosure = initialAnimalId && ranchEnclosures.find(({ animalIds }) => animalIds.includes(initialAnimalId));
+    return enclosure && initialAnimalId
+      ? [{ key: 0, enclosureId: enclosure.id, animals: [newAnimal(1, initialAnimalId)] }]
+      : [{ key: 0, enclosureId: pasture, animals: [newAnimal(1, 'Sheep')] }];
+  });
   const nextKey = useRef(2);
   const [xp, setXp] = useState<string>();
   const [mode, setMode] = useState<'level' | 'time'>('level');

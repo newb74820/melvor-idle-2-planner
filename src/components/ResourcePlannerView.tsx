@@ -8,6 +8,7 @@ import type { DecodedSave } from '../schemas/save';
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 type PlannerProps = {
+  initialTargetId?: string;
   save: DecodedSave | null;
   inventoryOverrides: Inventory;
   onInventoryOverride: (itemId: string, quantity: number | undefined) => void;
@@ -50,8 +51,9 @@ function DependencyNode({ node, formatDuration, root = false }: { node: PlanNode
   </details></li>;
 }
 
-export default function ResourcePlannerView({ save, inventoryOverrides, onInventoryOverride, formatDuration, refreshError }: PlannerProps) {
-  const [targetId, setTargetId] = useState('NormalBow');
+export default function ResourcePlannerView({ initialTargetId = 'NormalBow', save, inventoryOverrides, onInventoryOverride, formatDuration, refreshError }: PlannerProps) {
+  const [targetId, setTargetId] = useState(initialTargetId);
+  const [itemSearch, setItemSearch] = useState('');
   const [quantity, setQuantity] = useState('10');
   const [useBank, setUseBank] = useState(true);
   const [useBonuses, setUseBonuses] = useState(true);
@@ -60,6 +62,12 @@ export default function ResourcePlannerView({ save, inventoryOverrides, onInvent
   const recipes = useMemo(() => resourceRecipesForCharacter(save, useBonuses), [save, useBonuses]);
   const items = useMemo(() => [...new Map(recipes.flatMap(({ outputs }) => outputs.map((item) => [item.itemId, item] as const))).values()]
     .sort((a, b) => a.itemName.localeCompare(b.itemName)), [recipes]);
+  const searchTerms = itemSearch.trim().toLowerCase().split(/\s+/);
+  const matchingItems = items.filter(({ itemName }) => {
+    const name = itemName.toLowerCase();
+    return searchTerms.every((term) => name.includes(term));
+  });
+  const targetMatchesSearch = matchingItems.some(({ itemId }) => itemId === targetId);
   const bank = save?.bank.items;
   const inventory = useMemo(() => mergePlanningInventory(bank, inventoryOverrides, useBank), [bank, inventoryOverrides, useBank]);
   const skillLevels = useMemo(() => Object.fromEntries((save?.skills ?? [])
@@ -98,9 +106,16 @@ export default function ResourcePlannerView({ save, inventoryOverrides, onInvent
       <div className="input-panel planner-setup">
         <h2>Item goal</h2>
         <label>
+          <span className="field-label">SEARCH ITEMS</span>
+          <span className="search-input-wrap">
+            <input type="search" value={itemSearch} placeholder="Type an item name" onChange={(event) => setItemSearch(event.target.value)} />
+          </span>
+        </label>
+        <label>
           <span className="field-label">ITEM</span>
-          <span className="select-wrap target-select"><select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-            {items.map((item) => <option key={item.itemId} value={item.itemId}>{item.itemName}</option>)}
+          <span className="select-wrap target-select"><select value={targetMatchesSearch ? targetId : ''} onChange={(event) => setTargetId(event.target.value)}>
+            {!targetMatchesSearch && <option value="" disabled>{matchingItems.length ? 'Choose a matching item' : 'No matching items'}</option>}
+            {matchingItems.map((item) => <option key={item.itemId} value={item.itemId}>{item.itemName}</option>)}
           </select><ChevronDown size={16} aria-hidden="true" /></span>
         </label>
         <label>

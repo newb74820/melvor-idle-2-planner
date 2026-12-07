@@ -69,7 +69,6 @@ export const miningActions: MiningAction[] = rocks.map(([name, requiredLevel, ba
 });
 
 export const miningResourceRecipes: ResourceRecipe[] = miningActions
-  .filter(({ id }) => id === 'CopperOre' || id === 'IronOre')
   .map(({ id, name, ...action }) => ({
     ...action,
     id: `mining-${id}`,

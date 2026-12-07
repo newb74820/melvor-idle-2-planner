@@ -101,6 +101,32 @@ it('uses capped early-break rolls to estimate completion time', () => {
   expect(() => rockBreakTiming(0, 1.5)).toThrow(RangeError);
 });
 
+it('plans a bar goal from banked bars, ore, and coal through both mining and smelting', () => {
+  const result = planResources({
+    target: { itemId: 'DawnsteelBar', itemName: 'Dawnsteel Bar', quantity: 5_000 },
+    recipes: resourceRecipesForCharacter(null),
+    inventory: { DawnsteelBar: 100, DawnsteelOre: 200, Coal: 1_000 },
+    skillLevels: { Mining: 70, Smithing: 70 },
+  });
+
+  expect(result.tree.fromInventory).toBe(100);
+  expect(result.steps.map(({ recipe, batches }) => [recipe.id, batches])).toEqual([
+    ['mining-DawnsteelOre', 4_700],
+    ['mining-Coal', 38_200],
+    ['smithing-dawnsteel-bar', 4_900],
+  ]);
+  expect(result.items.find(({ itemId }) => itemId === 'DawnsteelOre')).toMatchObject({
+    quantity: 4_900, allocated: 200, produced: 4_700,
+  });
+  expect(result.items.find(({ itemId }) => itemId === 'Coal')).toMatchObject({
+    quantity: 39_200, allocated: 1_000, produced: 38_200,
+  });
+  expect(result.external).toEqual([]);
+  expect(result.skills.map(({ skill, batches }) => [skill, batches])).toEqual([
+    ['Mining', 42_900], ['Smithing', 4_900],
+  ]);
+});
+
 it('allocates shared inventory once and carries earlier batch surplus and co-products forward', () => {
   const recipes = [
     recipe('final', [item('left', 1), item('right', 1), item('byproduct', 1)], [item('goal', 1)]),

@@ -36,7 +36,9 @@ const artisanSources: ResourceRecipe[] = ([
   ['Fletching', fletchingActions],
   ['Smithing', smithingActions],
 ] as const).flatMap(([skill, actions]) => actions.flatMap((recipe) => {
-  const id = artisanRecipeIds.get(recipe.id);
+  const id = skill === 'Smithing' && recipe.recipeGroup === 'Smelting'
+    ? `smithing-${recipe.id.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`
+    : artisanRecipeIds.get(recipe.id);
   return id ? [{ ...recipe, id, skill }] : [];
 }));
 

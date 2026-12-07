@@ -12,12 +12,16 @@ const cropsByCategory = farmingCategories.map((category) => ({
   ...category, crops: farmingCrops.filter((crop) => crop.category === category.id),
 })).filter(({ crops }) => crops.length > 0);
 
-export default function FarmingCalculator({ savedXp, inventory, formatDuration }: {
+export default function FarmingCalculator({ initialCropId, savedXp, inventory, formatDuration }: {
+  initialCropId?: string;
   savedXp?: number;
   inventory: Readonly<Record<string, number>>;
   formatDuration: (seconds: number) => string;
 }) {
-  const [rows, setRows] = useState<PlotRow[]>([{ key: 0, cropId: 'Potato', plots: '1' }]);
+  const [rows, setRows] = useState<PlotRow[]>(() => {
+    const crop = farmingCrops.find(({ id }) => id === initialCropId);
+    return [{ key: 0, cropId: crop?.id ?? 'Potato', plots: '1' }];
+  });
   const nextKey = useRef(1);
   const [xp, setXp] = useState<string>();
   const [mode, setMode] = useState<'level' | 'time'>('level');
