@@ -34,6 +34,8 @@ pub struct DecodedSave {
     pub bank: Bank,
     pub wallet: BTreeMap<String, String>,
     pub woodcutting_toolbelt: Option<BTreeMap<String, String>>,
+    pub mining_toolbelt: Option<BTreeMap<String, String>>,
+    pub fishing_toolbelt: Option<BTreeMap<String, String>>,
     pub thieving_toolbelt: Option<BTreeMap<String, String>>,
     pub agility_technique_xp: Option<BTreeMap<String, f64>>,
     pub deedree_nodes: Option<BTreeSet<String>>,
@@ -309,6 +311,8 @@ fn parse_decompressed_save(data: &[u8]) -> Result<DecodedSave, String> {
     let mut bank = Bank::default();
     let mut wallet = BTreeMap::new();
     let mut woodcutting_toolbelt = None;
+    let mut mining_toolbelt = None;
+    let mut fishing_toolbelt = None;
     let mut thieving_toolbelt = None;
     let mut agility_technique_xp = None;
     let mut deedree_nodes = None;
@@ -357,7 +361,7 @@ fn parse_decompressed_save(data: &[u8]) -> Result<DecodedSave, String> {
                         }),
                     }
                 }
-                ("MelvorBase:Shop", "Shop") if version == 32 && !demo => {
+                ("MelvorBase:Shop", "Shop") if matches!(version, 32 | 33) && !demo => {
                     match parse_shop_purchases(component_payload) {
                         Ok(purchases) => shop_purchases = Some(purchases),
                         Err(_) => unknown_components.push(UnknownComponent {
@@ -382,11 +386,12 @@ fn parse_decompressed_save(data: &[u8]) -> Result<DecodedSave, String> {
                         }),
                     }
                 }
-                ("MelvorBase:Woodcutting" | "MelvorBase:Thieving", "Toolbelt") if version == 32 && !demo => {
-                    let toolbelt = if entity_name == "MelvorBase:Woodcutting" {
-                        &mut woodcutting_toolbelt
-                    } else {
-                        &mut thieving_toolbelt
+                ("MelvorBase:Woodcutting" | "MelvorBase:Mining" | "MelvorBase:Fishing" | "MelvorBase:Thieving", "Toolbelt") if version == 32 && !demo => {
+                    let toolbelt = match entity_name.as_str() {
+                        "MelvorBase:Woodcutting" => &mut woodcutting_toolbelt,
+                        "MelvorBase:Mining" => &mut mining_toolbelt,
+                        "MelvorBase:Fishing" => &mut fishing_toolbelt,
+                        _ => &mut thieving_toolbelt,
                     };
                     match parse_toolbelt(component_payload) {
                         Ok(slots) => *toolbelt = Some(slots),
@@ -437,6 +442,8 @@ fn parse_decompressed_save(data: &[u8]) -> Result<DecodedSave, String> {
         bank,
         wallet,
         woodcutting_toolbelt,
+        mining_toolbelt,
+        fishing_toolbelt,
         thieving_toolbelt,
         agility_technique_xp,
         deedree_nodes,
@@ -918,15 +925,25 @@ mod tests {
             ("Experience", experience_release),
             ("Unrecognized", vec![1, 2, 3]),
         ]);
-        let mining = write_table(vec![("Experience", experience_demo)]);
+        let mut boots = 1_i32.to_le_bytes().to_vec();
+        boots.push(1);
+        write_string(&mut boots, "MelvorBase:MinersBoots");
+        let mut mining_toolbelt = write_table(vec![("MelvorBase:MiningBoots", boots)]);
+        write_i32(&mut mining_toolbelt, 0);
+        let mining = write_table(vec![("Experience", experience_demo), ("Toolbelt", mining_toolbelt)]);
         let bank = write_table(vec![
             ("Inventory", synthetic_inventory()),
             ("Wallet", synthetic_wallet()),
         ]);
+        let mut purchases = vec![0; 11];
+        write_i32(&mut purchases, 1);
+        write_i32(&mut purchases, 1);
+        write_string(&mut purchases, "MelvorBase:CopperAxeHead");
         let entities = write_table(vec![
             ("MelvorBase:Woodcutting", woodcutting),
             ("MelvorBase:Mining", mining),
             ("MelvorBase:Bank", bank),
+            ("MelvorBase:Shop", write_table(vec![("Shop", purchases)])),
         ]);
 
         let mut save = Vec::new();
@@ -993,6 +1010,10 @@ mod tests {
         assert_eq!(decoded.skills[0].level, None);
         assert_eq!(decoded.skills[0].xp, 5_000.5);
         assert_eq!(decoded.skills[1].level, Some(25));
+        assert_eq!(
+            decoded.mining_toolbelt.as_ref().unwrap()["MelvorBase:MiningBoots"],
+            "MelvorBase:MinersBoots"
+        );
         assert_eq!(decoded.bank.tabs, 1);
         assert_eq!(decoded.bank.stacks, 2);
         assert_eq!(decoded.bank.items.get("NormalLog"), Some(&50));
@@ -1006,6 +1027,29 @@ mod tests {
         let decoded = decode_compressed_save(&compress(&synthetic_save())).expect("decode fixture");
         assert_eq!(decoded.version, 32);
         assert_eq!(decoded.skills.len(), 2);
+    }
+
+    #[test]
+    fn reads_shop_purchases_for_validated_release_versions() {
+        for (version, supported) in [(32_i32, true), (33, true), (34, false)] {
+            let mut save = synthetic_save();
+            save[..4].copy_from_slice(&version.to_le_bytes());
+            let decoded = parse_decompressed_save(&save).expect("parse fixture");
+            assert_eq!(
+                decoded.shop_purchases.as_ref().and_then(|purchases| purchases.get("MelvorBase:CopperAxeHead")),
+                supported.then_some(&1),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "reads a user-selected local save without modifying it"]
+    fn local_save_shop_purchases_decode() {
+        let path = std::env::var_os("MELVOR_PLANNER_TEST_SAVE").expect("set a local save path");
+        let bytes = std::fs::read(path).expect("read local save");
+        let decoded = decode_compressed_save(&bytes).expect("decode local save");
+        let purchases = decoded.shop_purchases.expect("decode shop purchase table");
+        println!("Verified release save version {}: {} shop purchase records", decoded.version, purchases.len());
     }
 
     #[test]

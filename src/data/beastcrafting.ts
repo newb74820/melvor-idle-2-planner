@@ -1,5 +1,6 @@
 import { buildArtisanActions, type ArtisanRecipe } from './artisan';
 import type { DecodedSave } from '../schemas/save';
+import { supportedShopPurchases } from './shop-purchases';
 
 export const beastcraftingSource = 'https://db.melvor.aevv.net/entity/Beastcrafting';
 
@@ -195,7 +196,7 @@ const stations = ([
 }));
 
 export function resolveBeastcraftingStations(save: Pick<DecodedSave, 'version' | 'demo' | 'shopPurchases'> | null) {
-  const purchases = save?.version === 32 && !save.demo ? save.shopPurchases : null;
+  const purchases = supportedShopPurchases(save);
   const purchased = stations.filter(({ id }) => (purchases?.[`MelvorBase:${id}`] ?? 0) > 0);
   return {
     purchased,

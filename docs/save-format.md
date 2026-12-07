@@ -32,7 +32,7 @@ Release version-32 saves can also supply equipped Woodcutting toolbelt slots. Th
 
 The release version-32 Astrology Action component supplies Knowledge and unlocked minor and major node IDs per constellation. A missing constellation in a decoded table starts at zero. A missing or null table indicates unavailable data. Deedree's combined node list remains available for Woodcutting bonuses and older profiles. Reread the original save to populate constellation Knowledge in older profiles.
 
-The release version-32 Shop component stores purchase counts keyed by game ID. The planner reads those counts locally and applies supported permanent bonuses once for each purchased upgrade. Reread older saves to populate this field.
+The release version-32 and version-33 Shop components store purchase counts keyed by game ID. The planner reads those counts locally and applies supported permanent bonuses once for each purchased upgrade. Refresh or reimport the original save to populate this field in profiles saved without it.
 
 The release version-32 Woodcutting Mastery Guild component stores task IDs, optional progress-goal completion flags, and trigger flags. The payload can be absent for a progress goal that has yet to record an event. The skill's Pets component stores a separate Woody unlock flag. The decoder was checked with both local save formats. Missing or unfamiliar components leave the feature unavailable, and existing profiles can pick up the new fields by rereading the original save.
 

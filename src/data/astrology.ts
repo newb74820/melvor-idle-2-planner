@@ -1,6 +1,7 @@
 import { calculateActionPlan, type CalculationInput, type SkillAction } from '../calculator';
 import type { DecodedSave } from '../schemas/save';
 import type { SkillId } from './skills';
+import { supportedShopPurchases } from './shop-purchases';
 
 export const astrologySource = 'https://db.melvor.aevv.net/entity/Astrology';
 export const minorKnowledgeThresholds = [
@@ -56,7 +57,7 @@ const telescopes = ([
 }));
 
 export function resolveAstrologyTelescopes(save: Pick<DecodedSave, 'version' | 'demo' | 'shopPurchases'> | null) {
-  const purchases = save?.version === 32 && !save.demo ? save.shopPurchases : undefined;
+  const purchases = supportedShopPurchases(save);
   const purchased = telescopes.filter(({ id }) => (purchases?.[`MelvorBase:${id}`] ?? 0) > 0);
   return {
     purchased,

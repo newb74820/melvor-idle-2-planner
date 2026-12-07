@@ -1,6 +1,7 @@
 import { calculateActionPlan, type CalculationInput, type ItemAmount, type SkillAction } from '../calculator';
 import type { DecodedSave } from '../schemas/save';
 import { recipeItemId } from './recipe-items';
+import { supportedShopPurchases } from './shop-purchases';
 import { thievingLoot, type ThievingDrop } from './thieving-loot';
 import { completionsByLevel, levelForXp } from './xp-table';
 
@@ -120,9 +121,10 @@ export function resolveThievingPerceptionDistractions(
   action: ThievingAction,
   save: Pick<DecodedSave, 'version' | 'demo' | 'shopPurchases'> | null,
 ) {
-  if (save?.version !== 32 || save.demo || !save.shopPurchases) return [];
+  const purchases = supportedShopPurchases(save);
+  if (!purchases) return [];
   return perceptionDistractions.filter(({ area, id }) =>
-    area === action.recipeGroup && (save.shopPurchases?.[`MelvorBase:${id}`] ?? 0) > 0,
+    area === action.recipeGroup && (purchases[`MelvorBase:${id}`] ?? 0) > 0,
   );
 }
 

@@ -47,10 +47,15 @@ interface ItemBalance extends ItemAmount {
   surplus: number;
 }
 
-export function planResources({
-  target, recipes, inventory = {}, skillLevels, recipeChoices = {}, allowEstimatedYields = false, currencyBalances,
-}: PlanInput) {
-  if (!Number.isSafeInteger(target.quantity) || target.quantity < 1) {
+export function planResources({ target, ...input }: PlanInput) {
+  const { trees, ...plan } = planResourceRequirements({ ...input, targets: [target] });
+  return { ...plan, tree: trees[0] };
+}
+
+export function planResourceRequirements({
+  targets, recipes, inventory = {}, skillLevels, recipeChoices = {}, allowEstimatedYields = false, currencyBalances,
+}: Omit<PlanInput, 'target'> & { targets: readonly ItemAmount[] }) {
+  if (targets.some(({ quantity }) => !Number.isSafeInteger(quantity) || quantity < 1)) {
     throw new RangeError('Enter a positive whole item quantity.');
   }
 
@@ -177,7 +182,7 @@ export function planResources({
     return { ...node, recipe, batches, children };
   }
 
-  const tree = fulfill(target, new Set());
+  const trees = targets.map((target) => fulfill(target, new Set()));
   const items = [...balances.values()].map((row) => {
     const leftover = surplus.get(row.itemId) ?? 0;
     return { ...row, surplus: leftover, remaining: (bank.get(row.itemId) ?? 0) + leftover };
@@ -189,7 +194,7 @@ export function planResources({
     skills.set(recipe.skill, { skill: recipe.skill, batches: totals.batches + batches, seconds: totals.seconds + seconds, xp: totals.xp + xp });
   }
   return {
-    tree, items, steps, skills: [...skills.values()], prerequisites: [...prerequisites],
+    trees, items, steps, skills: [...skills.values()], prerequisites: [...prerequisites],
     external: items.filter((row) => row.external > 0),
     currencies: [...currencyCosts.values()].map((cost) => {
       const available = currencyBalances?.[cost.id] ?? null;

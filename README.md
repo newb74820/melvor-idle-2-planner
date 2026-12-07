@@ -72,5 +72,7 @@ To run the frontend tests, use `npm.cmd test`.
 - Expected secondary drops include nests, sticks, and seeds. Temporary effects still need verification.
 - The Resource Planner builds an inventory-aware recipe tree and checklist. It accounts for whole batches, shared stock, surplus, external inputs, shop currency costs, and optional random-yield estimates. Smelting goals include bank-aware mining time for missing ores and Coal, including plans such as Dawnsteel Bars.
 - The Game Database searches bundled items and actions, shows known sources and uses, and links to calculators and supported Resource Planner targets. It also includes the skill catalog and XP table.
+- Action Comparison compares two Smithing, Crafting, Fletching, or Runecrafting recipes for the same level goal. It breaks down banked and missing materials, gathering and ingredient prep, crafting time, and XP earned during preparation. Woodcutting and Mining comparisons show expected hits, XP per hour, yields, and time to target.
+- Progression Plans covers Woodcutting, Fishing, and Mining. It recommends actions as you level and compares the modeled benefit of supported shop upgrades, equipment, and Astrology detours. Mining can also time Mastery detours from manually entered points and rock counters.
 
 See [docs/implementation-checklist.md](docs/implementation-checklist.md) for what is implemented and what remains.

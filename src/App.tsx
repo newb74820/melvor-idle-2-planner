@@ -23,6 +23,7 @@ import { expectedExtraProducts, hasSkillCalculator, skillCalculators, type Calcu
 import { baseStunSeconds, calculateThievingPlan, resolveThievingPerceptionDistractions, resolveThievingStealthEquipment } from './data/thieving';
 import { resolveWoodcuttingRates } from './data/woodcutting-modifiers';
 import { estimateWoodcuttingDrops } from './data/woodcutting-drops';
+import { progressionSkills, type ProgressionSkill } from './data/progression-skills';
 import { equippedWoodcuttingPotion, estimateOvergrowth } from './data/woodcutting-temporary';
 import { woodcuttingMasterySource } from './data/woodcutting-mastery';
 import { mergePlanningInventory } from './resource-planner';
@@ -32,13 +33,15 @@ import type { DecodedSave, LoadedSave, SaveDirectoryPreference } from './schemas
 
 const ResourcePlannerView = lazy(() => import('./components/ResourcePlannerView'));
 const GameDatabaseView = lazy(() => import('./components/GameDatabaseView'));
+const ActionComparisonView = lazy(() => import('./components/ActionComparisonView'));
+const ProgressionPlansView = lazy(() => import('./components/ProgressionPlansView'));
 
 const navigation = [
   { label: 'Dashboard', icon: Activity, view: 'dashboard' },
   { label: 'Skill calculator', icon: ChartNoAxesCombined, view: 'calculator' },
-  { label: 'Action comparison', icon: ListChecks, view: null },
+  { label: 'Action comparison', icon: ListChecks, view: 'comparison' },
   { label: 'Resource planner', icon: Boxes, view: 'resources' },
-  { label: 'Progression plans', icon: BookOpen, view: null },
+  { label: 'Progression plans', icon: BookOpen, view: 'progression' },
   { label: 'Character profiles', icon: UserRound, view: 'profiles' },
   { label: 'Game database', icon: Search, view: 'database' },
   { label: 'Settings', icon: Cog, view: 'settings' },
@@ -194,6 +197,7 @@ function App() {
   const [refreshIntervalDraft, setRefreshIntervalDraft] = useState<string | null>(null);
   const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<PlannerView>('dashboard');
+  const [progressionSkill, setProgressionSkill] = useState<ProgressionSkill>(progressionSkills[0]);
   const [resourceTargetId, setResourceTargetId] = useState<string>();
   const [passiveAction, setPassiveAction] = useState<{ skill: 'Farming' | 'Ranching'; id: string }>();
   const [colorScheme, setColorScheme] = useState(readColorScheme);
@@ -561,6 +565,7 @@ function App() {
           save={importedSave}
           onImport={() => setSaveImportOpen(true)}
           onSelect={openSkill}
+          onOpenPlanner={(skill) => { setProgressionSkill(skill); setActiveView('progression'); }}
           refreshError={refreshError}
         /> : activeView === 'profiles' ? <CharacterProfilesView
           activeSave={importedSave}
@@ -617,7 +622,12 @@ function App() {
               : autoRefreshEnabled && usingSavedProfile && <p className="setting-hint">Auto-refresh is paused while you use a saved profile.</p>}
           </section>
           <p className="settings-privacy">Preferences and the selected path are stored on this device. Save data is only reread locally and is never uploaded.</p>
-        </div> : activeView === 'database' ? <Suspense fallback={<p className="content-wrap" role="status">Loading game database…</p>}>
+        </div> : activeView === 'progression' ? <Suspense fallback={<p className="content-wrap" role="status">Loading progression plans…</p>}>
+          <ProgressionPlansView selectedSkill={progressionSkill} onSelectSkill={setProgressionSkill}
+            save={importedSave} inventoryOverrides={inventoryOverrides} formatDuration={formatDuration} />
+        </Suspense> : activeView === 'comparison' ? <Suspense fallback={<p className="content-wrap" role="status">Loading action comparison…</p>}>
+          <ActionComparisonView save={importedSave} inventoryOverrides={inventoryOverrides} formatDuration={formatDuration} />
+        </Suspense> : activeView === 'database' ? <Suspense fallback={<p className="content-wrap" role="status">Loading game database…</p>}>
           <GameDatabaseView save={importedSave} formatDuration={formatDuration} onOpenSkill={openSkill}
             onPlanItem={(itemId) => { setResourceTargetId(itemId); setActiveView('resources'); }} />
         </Suspense> : activeView === 'resources' ? <Suspense fallback={<p className="content-wrap" role="status">Loading resource planner…</p>}>

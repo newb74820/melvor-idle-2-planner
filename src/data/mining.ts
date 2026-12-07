@@ -1,12 +1,13 @@
 import type { ResourceRecipe } from '../resource-planner';
 import type { ItemAmount, SkillAction } from '../calculator';
 
-export function rockBreakTiming(breakChance: number, secondsPerHit: number) {
-  if (!(breakChance > 0 && breakChance <= 1) || !Number.isFinite(secondsPerHit) || secondsPerHit <= 0) {
-    throw new RangeError('Rock break chance and hit interval must be positive.');
+export function rockBreakTiming(breakChance: number, secondsPerHit: number, startingProgress = 0) {
+  if (!(breakChance > 0 && breakChance <= 1) || !Number.isFinite(secondsPerHit) || secondsPerHit <= 0 ||
+    !(startingProgress >= 0 && startingProgress <= 1)) {
+    throw new RangeError('Rock timing needs a positive break chance and hit interval, and valid starting progress.');
   }
   // Failed hits fill the rock's progress bar by the same chance used for early breaks.
-  const maximumHits = Math.ceil(0.9999 / breakChance);
+  const maximumHits = Math.max(1, Math.ceil((0.9999 - startingProgress) / breakChance));
   if (!Number.isSafeInteger(maximumHits)) throw new RangeError('Rock break timing exceeds the supported hit range.');
   const expectedHits = -Math.expm1(maximumHits * Math.log1p(-breakChance)) / breakChance;
   return { expectedHits, maximumHits, secondsPerHit };

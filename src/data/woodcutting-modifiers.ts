@@ -1,6 +1,7 @@
 import type { DecodedSave } from '../schemas/save';
 import type { WoodcuttingAction } from './woodcutting';
 import { resolveWoodcuttingMastery } from './woodcutting-mastery';
+import { supportedShopPurchases } from './shop-purchases';
 
 const toolbeltXpBonuses = [
   {
@@ -63,12 +64,13 @@ const shopBonuses = [
 ] as const;
 
 export function resolveWoodcuttingShopBonuses(save: Pick<DecodedSave, 'version' | 'demo' | 'shopPurchases'> | null) {
-  if (save?.version !== 32 || save.demo || !save.shopPurchases) return null;
-  return shopBonuses.filter(({ id }) => (save.shopPurchases?.[`MelvorBase:${id}`] ?? 0) > 0);
+  const purchases = supportedShopPurchases(save);
+  if (!purchases) return null;
+  return shopBonuses.filter(({ id }) => (purchases[`MelvorBase:${id}`] ?? 0) > 0);
 }
 
 export function ironsteelHealthReduction(save: Pick<DecodedSave, 'version' | 'demo' | 'shopPurchases'> | null, actionId: string) {
-  const purchased = save?.version === 32 && !save.demo && (save.shopPurchases?.['MelvorBase:IronsteelAxeHeadCoating'] ?? 0) > 0;
+  const purchased = (supportedShopPurchases(save)?.['MelvorBase:IronsteelAxeHeadCoating'] ?? 0) > 0;
   return purchased && ['teak-tree', 'maple-tree', 'mahogany-tree'].includes(actionId) ? 1 : 0;
 }
 
@@ -158,7 +160,10 @@ export function expectedWoodcuttingInterval(
   return expectedHits[health] * action.hitIntervalSeconds;
 }
 
-export function resolveWoodcuttingRates(action: WoodcuttingAction, save: DecodedSave | null, enabled: boolean) {
+type WoodcuttingRateSave = Parameters<typeof resolveWoodcuttingMastery>[0] &
+  Pick<DecodedSave, 'shopPurchases' | 'woodcuttingToolbelt' | 'deedreeNodes'>;
+
+export function resolveWoodcuttingRates(action: WoodcuttingAction, save: WoodcuttingRateSave | null, enabled: boolean) {
   const importedBonuses = resolveWoodcuttingXpBonuses(save);
   const deedree = resolveDeedreeBonuses(save);
   const shopBonuses = resolveWoodcuttingShopBonuses(save);

@@ -33,6 +33,8 @@ export const decodedSaveSchema = z.object({
   }),
   wallet: z.record(z.string().min(1).max(256), z.string().regex(/^-?\d{1,20}$/)),
   woodcuttingToolbelt: z.record(z.string().min(1).max(256), z.string().min(1).max(256)).nullish(),
+  miningToolbelt: z.record(z.string().min(1).max(256), z.string().min(1).max(256)).nullish(),
+  fishingToolbelt: z.record(z.string().min(1).max(256), z.string().min(1).max(256)).nullish(),
   thievingToolbelt: z.record(z.string().min(1).max(256), z.string().min(1).max(256)).nullish(),
   agilityTechniqueXp: z.object({
     Climbing: finiteXp.optional(),

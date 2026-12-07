@@ -79,6 +79,7 @@ export function resourceRecipesForCharacter(save: DecodedSave | null, useImporte
     return {
       ...action,
       skill: 'Woodcutting',
+      kind: 'gathering',
       source: woodcuttingSource.recipeUrl,
       intervalSeconds: rates.intervalSeconds,
       baseXp: action.baseXp * (1 + rates.xpPercentage / 100),
