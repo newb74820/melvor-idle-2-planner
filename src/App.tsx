@@ -552,7 +552,7 @@ function App() {
         <header className="topbar">
           <div className="breadcrumbs"><span>PLANNER</span><span className="crumb-slash">/</span><strong>{navigation.find(({ view }) => view === activeView)?.label.toUpperCase()}</strong></div>
           <div className="topbar-actions">
-            <span className="data-status"><span className="status-dot" /> DATASET BUILD 26724394</span>
+            <span className="data-status"><span className="status-dot" /> DATASET THROUGH BUILD 27492932</span>
             {importedSave && <span className="save-location-label" title={importedSave.name}>{importedSave.name}</span>}
             <button className="icon-button" type="button" title="Choose save directory or import a save" aria-label="Choose save directory or import a save" onClick={() => setSaveImportOpen(true)}><FolderOpen size={17} /></button>
             <button className="icon-button" type="button" title={saveLocation?.fileName ? `Refresh ${saveLocation.fileName}` : 'Choose a save directory and file first'} aria-label="Refresh selected save" disabled={!isTauri() || !saveLocation?.fileName || refreshingSave} onClick={() => void refreshSelectedSave()}>

@@ -13,7 +13,7 @@ type Course = [
   tickets: number | null, tokens: number | null, prerequisiteNote: string | null, paths: Path[],
 ];
 
-// Course and obstacle data from Steam build 26886380.
+// Course and obstacle data through Steam build 27492932.
 const courses: Course[] = [
   ['Climb 1', 'Climbing Grounds', 1, 'Climbing', null, null, null, [
     ['Climb1SimplePath', 'Simple Path', 3, 5,
@@ -39,7 +39,7 @@ const courses: Course[] = [
     ['Climb5SimplePath', 'Simple Path', 185, 132,
       [['Climbing', 25, 7.0, 147], ['Climbing', 23, 4.0, 147], ['Climbing', 27, 6.0, 147], ['Climbing', 23, 6.0, 147], ['Climbing', 22, 4.0, 147], ['Climbing', 24, 6.0, 147]]],
     ['Climb5AdvancedPath', 'Advanced Path', 196, 132,
-      [['Climbing', 26, 4.0, 147], ['Climbing', 24, 7.0, 147], ['Balancing', 22, 7.0, 147], ['Climbing', 24, 5.0, 147], ['Climbing', 23, 6.0, 147], ['Balancing', 22, 4.0, 147]]],
+      [['Climbing', 26, 4.0, 147], ['Climbing', 24, 7.0, 147], ['Jumping', 22, 7.0, 147], ['Climbing', 24, 5.0, 147], ['Climbing', 23, 6.0, 147], ['Jumping', 22, 4.0, 147]]],
   ]],
   ['Climb 6', 'Climbing Grounds', 70, 'Climbing', null, null, null, [
     ['Climb6SimplePath', 'Simple Path', 449, 516,
@@ -95,7 +95,7 @@ const courses: Course[] = [
     ['Evade2SimplePath', 'Simple Path', 74, 49,
       [['Evading', 15, 4.0, 102], ['Evading', 12, 4.0, 102], ['Evading', 14, 6.0, 102], ['Evading', 14, 5.0, 102]]],
     ['Evade2AdvancedPath', 'Advanced Path', 102, 49,
-      [['Evading', 16, 7.0, 102], ['Evading', 13, 7.0, 102], ['Balancing', 12, 7.0, 102], ['Evading', 15, 7.0, 102]]],
+      [['Evading', 16, 7.0, 102], ['Evading', 13, 7.0, 102], ['Jumping', 12, 7.0, 102], ['Evading', 15, 7.0, 102]]],
   ]],
   ['Evade 3', 'Evading Grounds', 60, 'Evading', null, null, null, [
     ['Evade3SimplePath', 'Simple Path', 244, 255,

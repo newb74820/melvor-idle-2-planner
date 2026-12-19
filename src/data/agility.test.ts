@@ -16,6 +16,14 @@ it('includes all 57 selectable paths and estimates each with base technique leve
   }
 });
 
+it('uses Jumping for the early obstacles corrected in v0.11.9', () => {
+  const climb = agilityActions.find(({ id }) => id === 'Climb5AdvancedPath')!;
+  const evade = agilityActions.find(({ id }) => id === 'Evade2AdvancedPath')!;
+  expect(climb.obstacles.filter(([, difficulty]) => difficulty === 22).map(([technique]) => technique))
+    .toEqual(['Jumping', 'Jumping']);
+  expect(evade.obstacles[2][0]).toBe('Jumping');
+});
+
 it('restarts the path on failure and reaches zero food use when the technique clears the difficulty', () => {
   const input = { action: climb, currentXp: 0, targetXp: 6 };
   const startXp = techniqueXpAtLevel(4) - 5;

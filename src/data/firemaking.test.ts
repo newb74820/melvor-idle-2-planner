@@ -51,3 +51,23 @@ it('tracks every quest ingredient and keeps prayer rewards separate from bank dr
   expect(blessed.prayerPoints).toBe(55);
   expect(expectedExtraProducts(blessed)).toEqual([{ itemId: 'BlessedFragment', itemName: 'Blessed Fragments', quantity: 0.1 }]);
 });
+
+it('includes the v0.11.8 Blessed Core recipes and their secondary Smithing requirements', () => {
+  expect(firemakingActions).toHaveLength(29);
+  expect(firemakingActions.find(({ id }) => id === 'BlessedCore')).toMatchObject({
+    requiredLevel: 72,
+    baseXp: 166,
+    intervalSeconds: 12,
+    inputs: [{ itemId: 'BlessedCore', itemName: 'Blessed Core', quantity: 1 }],
+    outputs: [{ itemId: 'MoltenGlass', itemName: 'Molten Glass', quantity: 20 }],
+    prayerPoints: 320,
+    prerequisiteNote: 'Also requires Smithing level 72.',
+  });
+  expect(firemakingActions.find(({ id }) => id === 'BlessedIronCore')).toMatchObject({
+    requiredLevel: 82,
+    baseXp: 193,
+    outputs: [{ itemId: 'MoltenGlass', itemName: 'Molten Glass', quantity: 40 }],
+    prayerPoints: 360,
+    prerequisiteNote: 'Also requires Smithing level 82.',
+  });
+});

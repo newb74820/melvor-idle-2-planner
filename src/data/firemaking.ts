@@ -71,6 +71,24 @@ const prayerActions: FiremakingAction[] = blessedLogs.map(([name, requiredLevel,
   };
 });
 
+// Added in v0.11.8-alpha and verified against Steam build 27492932.
+const blessedCores = [
+  ['Blessed Core', 72, 166, 20, 320],
+  ['Blessed Iron Core', 82, 193, 40, 360],
+] as const;
+
+const coreActions: FiremakingAction[] = blessedCores.map(([
+  name, requiredLevel, baseXp, moltenGlass, prayerPoints,
+]) => {
+  const core = item(name);
+  return {
+    id: core.itemId, name, requiredLevel, baseXp, intervalSeconds: 12,
+    inputs: [core], outputs: [item('Molten Glass', moltenGlass)], drops: [], prayerPoints,
+    prerequisiteNote: `Also requires Smithing level ${requiredLevel}.`,
+    source: `${sourceUrl}/${core.itemId}`,
+  };
+});
+
 const questRecipes: [id: string, name: string, level: number, xp: number, seconds: number, inputs: ItemAmount[], output: ItemAmount, requirement: string][] = [
   ['TreantRemains', 'Treant Remains', 30, 86, 15, [item('Treant Remains')], item('Ash', 50), 'Requires the relevant objective in Tree Trimming.'],
   ['Brazier1', 'Brazier 1', 39, 174, 30, [item('Teak Log', 100), item('Ambervine Leaf', 100)], item('Ash', 50), 'Requires the relevant objective in In the Thick of It.'],
@@ -85,5 +103,5 @@ const questActions: FiremakingAction[] = questRecipes.map(([id, name, requiredLe
   drops: [], source: `${sourceUrl}/${id}`,
 }));
 
-export const firemakingActions = [...logActions, ...lanternActions, ...prayerActions, ...questActions]
+export const firemakingActions = [...logActions, ...lanternActions, ...prayerActions, ...coreActions, ...questActions]
   .sort((a, b) => a.requiredLevel - b.requiredLevel);

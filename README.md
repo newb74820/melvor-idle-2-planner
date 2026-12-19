@@ -44,7 +44,7 @@ To run the frontend tests, use `npm.cmd test`.
 
 - The Dashboard shows skill levels and XP from the selected character. Open an implemented skill from its card or the calculator dropdown.
 - Fishing covers 24 spots with cast timing and expected fish, junk, and known special catches. Mining covers 28 rocks with expected break timing and per-hit geode drops. Both use imported XP and bank counts with manual XP and doubling bonuses.
-- Firemaking covers 27 recipes with burn time, whole-batch material requirements, bank shortages, expected drops, and Prayer Points.
+- Firemaking covers 29 recipes with burn time, whole-batch material requirements, bank shortages, expected drops, and Prayer Points, including Blessed Core and Blessed Iron Core burns.
 - Cooking covers 77 recipes with level-based success rates, expected cook time, ingredient shortages, and whole-batch yields.
 - Smithing covers 208 recipes with per-step timing, whole-batch material costs and yields, bank shortages, and manual step-skipping estimates.
 - Fletching covers 66 recipes using the same per-step timing, batch costs, and inventory estimates as Smithing.
