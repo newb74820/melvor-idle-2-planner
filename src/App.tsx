@@ -1,5 +1,7 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { Activity, BookOpen, Boxes, ChartNoAxesCombined, ChevronDown, CircleHelp, Cog, FolderOpen, Leaf, ListChecks, RefreshCw, Search, ShieldCheck, Sparkles, TreePine, UserRound } from 'lucide-react';
+import { Activity, BookOpen, ChartNoAxesCombined, ChevronDown, CircleHelp, Cog, FolderOpen, Leaf, RefreshCw, ShieldCheck, Sparkles, TreePine } from 'lucide-react';
+import { collectBonuses } from './gamedata/bonuses';
+import { ProgressContext } from './gamedata/requirements';
+import { calculatorBonuses } from './gamedata/skill-setup';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { version as plannerVersion } from '../package.json';
 import { calculateActionPlan, type CalculationResult, type SkillAction } from './calculator';
@@ -9,10 +11,18 @@ import CombatCalculator from './components/CombatCalculator';
 import FarmingCalculator from './components/FarmingCalculator';
 import RanchingCalculator from './components/RanchingCalculator';
 import { HuntingEquipment } from './components/HuntingEquipment';
+import GameDataSettings from './components/GameDataSettings';
+import GlobalSearch from './components/GlobalSearch';
+import LocalSaveSettings, { localSaveCheckSeconds } from './components/LocalSaveSettings';
 import SaveImportDialog from './components/SaveImportDialog';
+import { gameDataLabel, useGameData } from './gamedata/useGameData';
+import { buildCalculatorData, CalculatorDataContext } from './gamedata/calculator-data';
+import { GameIconsContext, useGameIconLookup } from './components/GameIcon';
+import { useLocalSave } from './save/useLocalSave';
+import { describeFolderError, hasFolderPermission, loadSaveFromFolder, rememberedSaveFolder, supportsFolderAccess } from './save/save-folder';
 import SkillDashboard, { skillIcons } from './components/SkillDashboard';
 import { TrainingDamageSummary, TrainingFoodFields, type TrainingFoodSettings } from './components/TrainingFood';
-import { calculateAgilityPlan } from './data/agility';
+import { calculateAgilityPlan, type AgilityModifiers } from './data/agility';
 import { astrologyObservationSeconds, availableAstrologyNodes, calculateAstrologyPlan, nextAstrologyThreshold, resolveAstrologyProgress, resolveAstrologyTelescopes } from './data/astrology';
 import { expectedArtisanSteps } from './data/artisan';
 import { resolveBeastcraftingStations } from './data/beastcrafting';
@@ -29,31 +39,37 @@ import { woodcuttingMasterySource } from './data/woodcutting-mastery';
 import { mergePlanningInventory } from './resource-planner';
 import { findSkillId, isCombatSkill, passiveSkills, skillGroups, skillProgress, type SkillId } from './data/skills';
 import { levelForXp, xpAtLevel, xpAtLevelTable, xpTableSource } from './data/xp-table';
-import type { DecodedSave, LoadedSave, SaveDirectoryPreference } from './schemas/save';
+import type { DecodedSave, SaveDirectoryPreference } from './schemas/save';
+import { huntingJournalStore } from './storage/hunting-journal';
+import { navigationGroups, parseRoute, routeHash, viewLabel, type PlannerView, type Route } from './navigation';
 
 const ResourcePlannerView = lazy(() => import('./components/ResourcePlannerView'));
 const GameDatabaseView = lazy(() => import('./components/GameDatabaseView'));
 const ActionComparisonView = lazy(() => import('./components/ActionComparisonView'));
 const ProgressionPlansView = lazy(() => import('./components/ProgressionPlansView'));
+const UnlocksView = lazy(() => import('./components/UnlocksView'));
+const BankView = lazy(() => import('./components/BankView'));
+const AdvisorView = lazy(() => import('./components/AdvisorView'));
+const QuestsView = lazy(() => import('./components/QuestsView'));
+const MasteryGuildView = lazy(() => import('./components/MasteryGuildView'));
+const SkillSetupView = lazy(() => import('./components/SkillSetupView'));
+const ItemSourcesView = lazy(() => import('./components/ItemSourcesView'));
+const HuntingJournalView = lazy(() => import('./components/HuntingJournalView'));
+const CombatView = lazy(() => import('./components/CombatView'));
 
-const navigation = [
-  { label: 'Dashboard', icon: Activity, view: 'dashboard' },
-  { label: 'Skill calculator', icon: ChartNoAxesCombined, view: 'calculator' },
-  { label: 'Action comparison', icon: ListChecks, view: 'comparison' },
-  { label: 'Resource planner', icon: Boxes, view: 'resources' },
-  { label: 'Progression plans', icon: BookOpen, view: 'progression' },
-  { label: 'Character profiles', icon: UserRound, view: 'profiles' },
-  { label: 'Game database', icon: Search, view: 'database' },
-  { label: 'Settings', icon: Cog, view: 'settings' },
-] as const;
-type PlannerView = NonNullable<(typeof navigation)[number]['view']>;
+/** A skill id from the address: `#guild/Strength` and `#guild/MelvorBase:Strength` both name MelvorBase:Strength. */
+const qualified = (detail: string) => (detail.includes(':') ? detail : `MelvorBase:${detail}`);
+
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const chanceFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+/** Game build the hand-checked bundled datasets were taken from. */
+const bundledDatasetBuild = '27492932';
 const saveLocationKey = 'melvor-idle-2-planner.save-location';
 const autoRefreshKey = 'melvor-idle-2-planner.auto-refresh';
 const autoRefreshSecondsKey = 'melvor-idle-2-planner.auto-refresh-seconds';
 const colorSchemeKey = 'melvor-idle-2-planner.color-scheme';
+const showIconsKey = 'melvor-idle-2-planner.show-icons';
 const defaultAutoRefreshSeconds = 300;
 const maxAutoRefreshSeconds = Math.floor(2_147_483_647 / 1000); // Browser timers use signed 32-bit millisecond delays.
 
@@ -100,10 +116,12 @@ function readSaveLocation(): SaveDirectoryPreference | null {
   }
 }
 
-function errorText(error: unknown): string {
-  if (typeof error === 'string') return error;
-  if (error instanceof Error) return error.message;
-  return 'The selected save could not be refreshed.';
+function readShowIconsPreference(): boolean {
+  try {
+    return localStorage.getItem(showIconsKey) !== 'false';
+  } catch {
+    return true;
+  }
 }
 
 function readAutoRefreshPreference(): boolean {
@@ -163,13 +181,19 @@ function formatExpectedQuantity(quantity: number) {
   return quantity > 0 && quantity < 0.01 ? '<0.01' : numberFormat.format(quantity);
 }
 
+/** Marks recipes the imported game data added, or no longer lists, in the recipe picker. */
+function gameDataFlag(item: SkillAction) {
+  return item.gameDataStatus === 'added' ? ' · NEW' : item.gameDataStatus === 'missing' ? ' · not in game data' : '';
+}
+
 function actionOption(item: SkillAction, inventory?: Readonly<Record<string, number>>) {
   const level = 'hasLevelRequirement' in item && item.hasLevelRequirement === false ? '' : `Lv. ${item.requiredLevel} · `;
+  const flag = gameDataFlag(item);
   if ('perception' in item) {
-    return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} XP per completion</option>;
+    return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} XP per completion{flag}</option>;
   }
   if ('hunt' in item) {
-    return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} base XP per catch</option>;
+    return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} base XP per catch{flag}</option>;
   }
   if (inventory && item.inputs.length > 0) {
     const owned = item.outputs[0] ? `${numberFormat.format(inventory[item.outputs[0].itemId] ?? 0)} owned · ` : '';
@@ -178,11 +202,11 @@ function actionOption(item: SkillAction, inventory?: Readonly<Record<string, num
     const [unit, plural] = isCooking ? ['attempt', 'attempts']
       : 'brewTiming' in item ? ['bottling', 'bottlings'] : ['batch', 'batches'];
     return <option key={item.id} value={item.id}>
-      {level}{item.name} ({owned}ingredients for {numberFormat.format(batches)} {batches === 1 ? unit : plural}) — {item.baseXp} XP{isCooking ? ' per success' : ''}
+      {level}{item.name} ({owned}ingredients for {numberFormat.format(batches)} {batches === 1 ? unit : plural}) — {item.baseXp} XP{isCooking ? ' per success' : ''}{flag}
     </option>;
   }
   const average = 'hitTiming' in item || 'minSeconds' in item ? ' avg' : '';
-  return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} XP / {numberFormat.format(item.intervalSeconds)}s{average}</option>;
+  return <option key={item.id} value={item.id}>{level}{item.name} — {item.baseXp} XP / {numberFormat.format(item.intervalSeconds)}s{average}{flag}</option>;
 }
 
 function App() {
@@ -196,24 +220,49 @@ function App() {
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(readAutoRefreshSeconds);
   const [refreshIntervalDraft, setRefreshIntervalDraft] = useState<string | null>(null);
   const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<PlannerView>('dashboard');
+  // The address says which view (and which quest, item or skill) to open, so links and Back work.
+  const [initialRoute] = useState(() => parseRoute(window.location.hash));
+  const [activeView, setActiveView] = useState<PlannerView>(initialRoute?.view ?? 'dashboard');
   const [progressionSkill, setProgressionSkill] = useState<ProgressionSkill>(progressionSkills[0]);
   const [resourceTargetId, setResourceTargetId] = useState<string>();
+  const [focusQuest, setFocusQuest] = useState<string | null>(initialRoute?.view === 'quests' ? initialRoute.detail : null);
+  const [guildSkill, setGuildSkill] = useState<string | null>(initialRoute?.view === 'guild' && initialRoute.detail ? qualified(initialRoute.detail) : null);
+  const [sourceItem, setSourceItem] = useState<string | null>(initialRoute?.view === 'items' ? initialRoute.detail : null);
+  const [combatRoute, setCombatRoute] = useState<string | null>(initialRoute?.view === 'combat' ? initialRoute.detail : null);
+  const [setupSkill, setSetupSkill] = useState<string | null>(initialRoute?.view === 'skills' && initialRoute.detail ? qualified(initialRoute.detail) : null);
+  const [journalRevision, setJournalRevision] = useState(0);
   const [passiveAction, setPassiveAction] = useState<{ skill: 'Farming' | 'Ranching'; id: string }>();
   const [colorScheme, setColorScheme] = useState(readColorScheme);
   const [colorSchemeError, setColorSchemeError] = useState(false);
-  const [selectedSkill, setSelectedSkill] = useState<SkillId>('Woodcutting');
+  const [selectedSkill, setSelectedSkill] = useState<SkillId>(() => (initialRoute?.view === 'calculator' && findSkillId(initialRoute.detail)) || 'Woodcutting');
   const [importedSave, setImportedSave] = useState<DecodedSave | null>(null);
   const [usingSavedProfile, setUsingSavedProfile] = useState(false);
   const characterSelection = useRef({ revision: 0, source: 'save' as 'save' | 'profile' });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshingSave, setRefreshingSave] = useState(false);
   const refreshInProgress = useRef(false);
+  /** Timestamp of the save file last decoded, so an unchanged file is not decoded again. */
+  const loadedFileModifiedAt = useRef<number | undefined>(undefined);
+  const folderAccess = supportsFolderAccess();
+  const gameData = useGameData();
+  const calculatorData = useMemo(() => buildCalculatorData(gameData.active), [gameData.active]);
+  const [showIcons, setShowIcons] = useState(readShowIconsPreference);
+  const gameIcons = useGameIconLookup(gameData.active?.data, gameData.icons, showIcons);
+  // While the planner runs on this computer, its server hands over the game's latest save.
+  const localSave = useLocalSave({ intervalSeconds: localSaveCheckSeconds, onLoaded: (save, modified) => loadCharacter(save, 'save', modified) });
   const selectedProgress = skillProgress(importedSave?.skills ?? [], selectedSkill);
   const calculatorSkill = hasCalculator(selectedSkill) ? selectedSkill : 'Woodcutting';
-  const calculator = skillCalculators[calculatorSkill];
+  const calculator = calculatorData.calculators[calculatorSkill];
   const setup = training[calculatorSkill] ?? {};
   const action = calculator.actions.find((item) => item.id === setup.actionId) ?? calculator.actions[0];
+  // Bonuses read from the save and the game data. Where they cover the action, the older
+  // per-skill readers below (which only understand some save versions) stand down.
+  const bonusContext = useMemo(() => (importedSave && gameData.active ? new ProgressContext(importedSave, gameData.active.data) : null), [importedSave, gameData.active]);
+  const saveBonuses = useMemo(() => (bonusContext ? collectBonuses(bonusContext) : []), [bonusContext]);
+  const engineBonuses = useMemo(() => (bonusContext ? calculatorBonuses(bonusContext, saveBonuses, calculatorSkill, action.id) : null),
+    [bonusContext, saveBonuses, calculatorSkill, action.id]);
+  const engine = useImportedBonuses ? engineBonuses : null;
+  const legacyBonuses = useImportedBonuses && !engineBonuses;
   const woodcutting = 'category' in action ? action : null;
   const fishing = 'minSeconds' in action ? action : null;
   const mining = 'hitTiming' in action ? action : null;
@@ -222,7 +271,7 @@ function App() {
   const herblore = 'brewTiming' in action ? action : null;
   const artisan = 'secondsPerStep' in action ? action : null;
   const beastcrafting = calculatorSkill === 'Beastcrafting';
-  const beastcraftingStations = beastcrafting && useImportedBonuses ? resolveBeastcraftingStations(importedSave) : null;
+  const beastcraftingStations = beastcrafting && legacyBonuses ? resolveBeastcraftingStations(importedSave) : null;
   const thieving = 'perception' in action ? action : null;
   const agility = 'obstacles' in action ? action : null;
   const agilitySettings = setup.agility;
@@ -237,41 +286,43 @@ function App() {
   const currentKnowledge = knowledgeOverride ?? constellationProgress?.knowledge ?? 0;
   const nextKnowledgeThreshold = astrology ? nextAstrologyThreshold(currentKnowledge) : undefined;
   const targetKnowledge = astrologySettings?.targetByConstellation?.[action.id] ?? nextKnowledgeThreshold ?? currentKnowledge;
-  const knowledgeBonus = (astrologySettings?.knowledgeBonus ?? 0) + (telescopeBonuses?.knowledge ?? 0)
+  const knowledgeBonus = (astrologySettings?.knowledgeBonus ?? 0) + (telescopeBonuses?.knowledge ?? 0) + (engine?.knowledgePercent ?? 0)
     + (useImportedBonuses ? minorNodes * 2 : 0);
   const knowledgeTarget = astrology && setup.targetMode === 'knowledge' ? targetKnowledge : undefined;
   const hunting = 'hunt' in action ? action : null;
   const huntingSettings = setup.hunting ?? {};
   const useHuntingBait = huntingSettings.useBait ?? false;
-  const journalLevel = huntingSettings.journalLevels?.[action.id] ?? 1;
+  const journalLevel = huntingSettings.journalLevels?.[action.id] ?? (useImportedBonuses ? engineBonuses?.journalLevel : null) ?? 1;
   const thievingSettings = setup.thieving ?? {};
   const { bonusStealth = 0, damageAvoidance = 0 } = thievingSettings;
-  const perceptionDistractions = thieving && useImportedBonuses
+  const perceptionDistractions = thieving && legacyBonuses
     ? resolveThievingPerceptionDistractions(thieving, importedSave)
     : [];
-  const perceptionBonusPercentage = perceptionDistractions.reduce((total, { percentage }) => total + percentage, 0);
-  const stealthEquipment = thieving && useImportedBonuses ? resolveThievingStealthEquipment(importedSave) : [];
-  const totalBonusStealth = stealthEquipment.reduce((total, { stealth }) => total + stealth, bonusStealth);
+  const perceptionBonusPercentage = perceptionDistractions.reduce((total, { percentage }) => total + percentage, engine?.thievingPerceptionPercent ?? 0);
+  const stealthEquipment = thieving && legacyBonuses ? resolveThievingStealthEquipment(importedSave) : [];
+  const totalBonusStealth = stealthEquipment.reduce((total, { stealth }) => total + stealth, bonusStealth + (engine?.thievingStealth ?? 0));
   const ActionIcon = woodcutting ? TreePine : skillIcons[calculatorSkill];
   const productRolls = firemaking?.drops ?? artisan?.productRolls;
-  const rates = woodcutting ? resolveWoodcuttingRates(woodcutting, importedSave, useImportedBonuses) : null;
+  const rates = woodcutting ? resolveWoodcuttingRates(woodcutting, importedSave, legacyBonuses) : null;
   const { importedBonuses, deedree, shopBonuses, mastery, healthReduction = 0, activeEffects = [], bushOutputBonus = 0 } = rates ?? {};
   const currentXp = setup.xpOverride ?? selectedProgress?.xp ?? 0;
   const targetMode = setup.targetMode ?? 'level';
   const flatBonus = Math.max(-action.baseXp + 0.1, setup.flatBonus ?? 0);
   const percentageBonus = setup.xpBonus ?? 0;
-  const totalPercentageBonus = (rates?.xpPercentage ?? telescopeBonuses?.xp ?? 0) + percentageBonus;
+  const totalPercentageBonus = (engine?.xpPercent ?? rates?.xpPercentage ?? telescopeBonuses?.xp ?? 0) + percentageBonus;
   const manualDoubling = setup.doublingBonus ?? 0;
-  const doublingPercentage = rates?.doublingPercentage ?? Math.min(100, manualDoubling + (beastcraftingStations?.doubling ?? 0));
+  const doublingPercentage = engine ? Math.min(100, engine.doublingPercent + manualDoubling)
+    : rates?.doublingPercentage ?? Math.min(100, manualDoubling + (beastcraftingStations?.doubling ?? 0));
   const manualStepSkipping = setup.stepSkippingChance ?? 0;
-  const stepSkippingChance = Math.min(100, manualStepSkipping + (beastcraftingStations?.stepSkipping ?? 0));
+  const stepSkippingChance = Math.min(100, manualStepSkipping + (engine?.stepSkippingPercent ?? beastcraftingStations?.stepSkipping ?? 0));
   const artisanSteps = artisan ? expectedArtisanSteps(artisan.steps, stepSkippingChance / 100) : null;
-  const effectiveInterval = artisan && artisanSteps !== null
+  const intervalFactor = engine?.intervalFactor ?? 1;
+  const effectiveInterval = (artisan && artisanSteps !== null
     ? artisanSteps * artisan.secondsPerStep
     : astrology ? astrologyObservationSeconds(action.intervalSeconds, Math.min(99, (telescopeBonuses?.intervalReduction ?? 0) + (astrologySettings?.intervalReduction ?? 0)))
-      : rates?.intervalSeconds ?? action.intervalSeconds;
-  const primaryQuantityBonus = rates?.primaryQuantityBonus ?? 0;
-  const cookingProficiencyBonus = setup.cookingProficiencyBonus ?? 0;
+      : rates?.intervalSeconds ?? action.intervalSeconds) * intervalFactor;
+  const primaryQuantityBonus = engine?.flatProduct ?? rates?.primaryQuantityBonus ?? 0;
+  const cookingProficiencyBonus = (setup.cookingProficiencyBonus ?? 0) + (engine?.cookingProficiency ?? 0);
   const primaryProduct = action.outputs[0];
   const planningInventory = useMemo(() => mergePlanningInventory(importedSave?.bank.items, inventoryOverrides), [importedSave, inventoryOverrides]);
   const huntingTrap = hunting ? selectedHuntingTrap(hunting, huntingSettings, planningInventory) : null;
@@ -315,10 +366,22 @@ function App() {
     };
     if (cooking) return calculateCookingPlan({ ...input, action: cooking }, cookingProficiencyBonus);
     if (thieving) return calculateThievingPlan({ ...input, action: thieving }, totalBonusStealth, damageAvoidance / 100, perceptionBonusPercentage);
-    if (agility) return calculateAgilityPlan({ ...input, action: agility }, startingAgilityXp(agilitySettings ?? {}, importedTechniqueXp), {
-      ...agilitySettings?.modifiers, damageAvoidance: (agilitySettings?.damageAvoidance ?? 0) / 100,
-    });
-    if (hunting) return calculateHuntingPlan({ ...input, action: hunting }, huntingTrap, useHuntingBait, journalLevel);
+    if (agility) {
+      // Modifiers typed in add to the ones read from the save.
+      const typed: AgilityModifiers = { ...agilitySettings?.modifiers, damageAvoidance: (agilitySettings?.damageAvoidance ?? 0) / 100 };
+      const read: AgilityModifiers = engine?.agility ?? {};
+      const modifiers = Object.fromEntries([...new Set([...Object.keys(typed), ...Object.keys(read)])].map((key) => {
+        const total = (typed[key as keyof AgilityModifiers] ?? 0) + (read[key as keyof AgilityModifiers] ?? 0);
+        // Difficulty reduction is in points; the rest are chances or shares.
+        return [key, key === 'difficultyReduction' ? total : Math.min(key === 'intervalReduction' ? 0.95 : 1, total)];
+      })) as AgilityModifiers;
+      return calculateAgilityPlan({ ...input, action: agility }, startingAgilityXp(agilitySettings ?? {}, importedTechniqueXp), modifiers);
+    }
+    if (hunting) {
+      // The Hunting plan times each catch itself; the save's speed bonuses scale it.
+      const huntingPlan = calculateHuntingPlan({ ...input, action: hunting }, huntingTrap, useHuntingBait, journalLevel);
+      return { ...huntingPlan, trainingSeconds: huntingPlan.trainingSeconds * intervalFactor, secondsPerCatch: huntingPlan.secondsPerCatch * intervalFactor };
+    }
     if (astrology) return calculateAstrologyPlan({ ...input, action: astrology }, currentKnowledge, knowledgeBonus, knowledgeTarget);
     const actionPlan = calculateActionPlan({
       ...input,
@@ -332,8 +395,8 @@ function App() {
         ],
       },
     });
-    return herblore ? { ...actionPlan, trainingSeconds: brewingSeconds(herblore.brewTiming, actionPlan.actions) } : actionPlan;
-  }, [action, agility, agilitySettings, importedTechniqueXp, astrology, currentKnowledge, knowledgeBonus, knowledgeTarget, cooking, herblore, thieving, hunting, huntingTrap, useHuntingBait, journalLevel, totalBonusStealth, damageAvoidance, perceptionBonusPercentage, cookingProficiencyBonus, currentXp, flatBonus, totalPercentageBonus, doublingPercentage, effectiveInterval, planningInventory, primaryQuantityBonus, extraProducts, targetXp]);
+    return herblore ? { ...actionPlan, trainingSeconds: brewingSeconds(herblore.brewTiming, actionPlan.actions) * intervalFactor } : actionPlan;
+  }, [action, agility, agilitySettings, importedTechniqueXp, astrology, currentKnowledge, knowledgeBonus, knowledgeTarget, cooking, herblore, thieving, hunting, huntingTrap, useHuntingBait, journalLevel, totalBonusStealth, damageAvoidance, perceptionBonusPercentage, cookingProficiencyBonus, currentXp, flatBonus, totalPercentageBonus, doublingPercentage, effectiveInterval, intervalFactor, engine, planningInventory, primaryQuantityBonus, extraProducts, targetXp]);
   const cookingPlan = 'budgetedAttempts' in plan ? plan : null;
   const thievingPlan = 'startingStealth' in plan ? plan : null;
   const agilityPlan = 'expectedStarts' in plan ? plan : null;
@@ -356,11 +419,11 @@ function App() {
   const prayerPointsOwned = importedSave ? BigInt(importedSave.wallet.PrayerPoints ?? '0') : null;
   const primaryOutput = (primaryResult?.produced ?? 0) + (overgrowth?.expectedExtraPrimary ?? 0);
   const secondaryDrops = woodcutting && rates ? estimateWoodcuttingDrops(woodcutting, plan.actions, effectiveInterval, {
-    birdNestChancePercent: rates.birdNestChancePercent,
-    eagleNestChancePercent: rates.eagleNestChancePercent,
-    onCutChancePercent: rates.onCutChancePercent,
+    birdNestChancePercent: engine?.birdNestChancePercent ?? rates.birdNestChancePercent,
+    eagleNestChancePercent: engine?.eagleNestChancePercent ?? rates.eagleNestChancePercent,
+    onCutChancePercent: engine?.onCutChancePercent ?? rates.onCutChancePercent,
     outputDoublingPercent: doublingPercentage,
-    nestQuantityBonus: rates.nestQuantityBonus,
+    nestQuantityBonus: engine?.nestQuantityBonus ?? rates.nestQuantityBonus,
     overgrowthCuts: overgrowth?.boostedCuts,
   }) : [];
 
@@ -385,10 +448,17 @@ function App() {
     setTraining((current) => ({ ...current, [skill]: { ...current[skill], ...values } }));
   }
 
-  function loadCharacter(save: DecodedSave, source: 'save' | 'profile' = 'save') {
+  function loadCharacter(save: DecodedSave, source: 'save' | 'profile' = 'save', fileModifiedAt?: number) {
     characterSelection.current = { revision: characterSelection.current.revision + 1, source };
+    loadedFileModifiedAt.current = source === 'save' ? fileModifiedAt : undefined;
     setUsingSavedProfile(source === 'profile');
     setImportedSave(save);
+    // Each save from the game adds to the Hunting journal; profiles are past snapshots, so they do not.
+    if (source === 'save') {
+      huntingJournalStore().record(save)
+        .then((result) => { if (result !== 'unchanged' && result !== 'skipped') setJournalRevision((value) => value + 1); })
+        .catch((error: unknown) => console.warn('The Hunting journal could not record this save.', error));
+    }
     setRefreshError(null);
     setTraining((current) => {
       const next = { ...current };
@@ -418,6 +488,7 @@ function App() {
   function updateSaveLocation(location: SaveDirectoryPreference) {
     if (location.directory !== saveLocation?.directory || location.fileName !== saveLocation?.fileName) {
       characterSelection.current.revision++;
+      loadedFileModifiedAt.current = undefined;
     }
     setSaveLocation(location);
     try {
@@ -428,23 +499,35 @@ function App() {
   }
 
   async function refreshSelectedSave(automatic = false) {
-    if (!saveLocation?.directory || !saveLocation.fileName || !isTauri() || refreshInProgress.current) return;
-    if (automatic && characterSelection.current.source === 'profile') return;
+    if (!saveLocation?.directory || !saveLocation.fileName || !folderAccess || refreshInProgress.current) return;
+    if (automatic && (characterSelection.current.source === 'profile' || localSave.active)) return;
     const revision = characterSelection.current.revision;
     refreshInProgress.current = true;
     setRefreshingSave(true);
     if (!automatic) setRefreshError(null);
     try {
-      const loaded = await invoke<LoadedSave>('load_save_from_directory', {
-        directory: saveLocation.directory,
-        fileName: saveLocation.fileName,
-      });
-      if (revision === characterSelection.current.revision) loadCharacter(loaded.save);
+      const folder = await rememberedSaveFolder();
+      if (!folder) throw new Error('Choose the save folder again from the import button.');
+      // Browsers forget folder access between visits; only a click may ask for it again.
+      if (!(await hasFolderPermission(folder, !automatic))) {
+        throw new Error('Click the refresh button to let the browser read the save folder again.');
+      }
+      const loaded = await loadSaveFromFolder(folder, saveLocation.fileName, automatic ? loadedFileModifiedAt.current : undefined);
+      if (loaded && revision === characterSelection.current.revision) loadCharacter(loaded.save, 'save', loaded.file.lastModified);
     } catch (error) {
-      if (revision === characterSelection.current.revision) setRefreshError(errorText(error));
+      if (revision === characterSelection.current.revision) setRefreshError(describeFolderError(error));
     } finally {
       refreshInProgress.current = false;
       setRefreshingSave(false);
+    }
+  }
+
+  function updateShowIcons(enabled: boolean) {
+    setShowIcons(enabled);
+    try {
+      localStorage.setItem(showIconsKey, String(enabled));
+    } catch {
+      // The choice still applies until the page is reloaded.
     }
   }
 
@@ -497,14 +580,62 @@ function App() {
   }, [autoRefreshEnabled, saveLocation?.directory, saveLocation?.fileName]);
 
   useEffect(() => {
-    if (!autoRefreshEnabled || usingSavedProfile || !saveLocation?.directory || !saveLocation.fileName || !isTauri()) return undefined;
+    if (!autoRefreshEnabled || usingSavedProfile || localSave.active || !saveLocation?.directory || !saveLocation.fileName || !folderAccess) return undefined;
     const timerId = window.setInterval(() => {
       void refreshSelectedSave(true);
     }, autoRefreshSeconds * 1000);
     return () => window.clearInterval(timerId);
-  }, [autoRefreshEnabled, autoRefreshSeconds, usingSavedProfile, saveLocation?.directory, saveLocation?.fileName]);
+  }, [autoRefreshEnabled, autoRefreshSeconds, usingSavedProfile, localSave.active, saveLocation?.directory, saveLocation?.fileName]);
+
+  const routeDetail = activeView === 'quests' ? focusQuest
+    : activeView === 'items' ? sourceItem
+      : activeView === 'combat' ? combatRoute
+      : activeView === 'guild' ? (guildSkill?.split(':').at(-1) ?? null)
+      : activeView === 'skills' ? (setupSkill?.split(':').at(-1) ?? null)
+        : activeView === 'calculator' ? selectedSkill : null;
+  const currentHash = routeHash({ view: activeView, detail: routeDetail });
+  const routeWritten = useRef(false);
+  useEffect(() => {
+    // The page's first address replaces the one it opened with (#settings for a bare link); later ones add to the history.
+    if (window.location.hash !== currentHash) {
+      if (routeWritten.current) window.history.pushState(null, '', currentHash);
+      else window.history.replaceState(null, '', currentHash);
+    }
+    routeWritten.current = true;
+  }, [currentHash]);
+
+  function goTo({ view, detail }: Route) {
+    if (view === 'quests') setFocusQuest(detail);
+    if (view === 'items' && detail) setSourceItem(detail);
+    if (view === 'combat') setCombatRoute(detail);
+    if (view === 'guild' && detail) setGuildSkill(qualified(detail));
+    if (view === 'skills' && detail) setSetupSkill(qualified(detail));
+    if (view === 'calculator' && detail) {
+      const skill = findSkillId(detail);
+      if (skill) { openSkill(skill); return; }
+    }
+    setActiveView(view);
+  }
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
+  useEffect(() => {
+    const onAddressChange = () => {
+      const route = parseRoute(window.location.hash);
+      if (route) goToRef.current(route);
+    };
+    window.addEventListener('popstate', onAddressChange);
+    window.addEventListener('hashchange', onAddressChange);
+    return () => {
+      window.removeEventListener('popstate', onAddressChange);
+      window.removeEventListener('hashchange', onAddressChange);
+    };
+  }, []);
+  // A new view opens at its top, not at the scroll position of the last one.
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [activeView]);
 
   return (
+    <CalculatorDataContext.Provider value={calculatorData}>
+    <GameIconsContext.Provider value={gameIcons}>
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#dashboard" aria-label="Melvor Idle 2 Planner home" onClick={(event) => {
@@ -514,32 +645,30 @@ function App() {
           <span className="brand-mark"><TreePine size={20} strokeWidth={2.2} /></span>
           <span className="brand-copy"><strong>WOOD & WIT</strong><small>MELVOR II PLANNER</small></span>
         </a>
-        <div className="sidebar-section-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
-          {navigation.map(({ label, icon: Icon, view }) => {
-            const disabled = view === null;
-            const selected = activeView === view;
-            return (
-            <a
-              key={label}
-              className={`nav-link${selected ? ' active' : ''}${disabled ? ' disabled' : ''}`}
-              href={disabled ? undefined : `#${view}`}
-              aria-current={selected ? 'page' : undefined}
-              aria-disabled={disabled || undefined}
-              aria-label={label}
-              title={disabled ? `${label} is not implemented yet` : undefined}
-              onClick={(event) => {
-                if (view === null) return;
-                event.preventDefault();
-                setActiveView(view);
-              }}
-            >
-              <Icon size={17} strokeWidth={1.8} />
-              <span>{label}</span>
-              {selected && <span className="nav-indicator" />}
-            </a>
-            );
-          })}
+          {navigationGroups.map((group) => <div className="nav-group" key={group.label} role="group" aria-label={group.label}>
+            <span className="nav-group-label" aria-hidden="true">{group.label}</span>
+            {group.items.map(({ label, icon: Icon, view }) => {
+              const selected = activeView === view;
+              return <a
+                key={view}
+                className={`nav-link${selected ? ' active' : ''}`}
+                href={`#${view}`}
+                aria-current={selected ? 'page' : undefined}
+                aria-label={label}
+                title={label}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (view === 'quests') setFocusQuest(null);
+                  setActiveView(view);
+                }}
+              >
+                <Icon size={16} strokeWidth={1.8} />
+                <span>{label}</span>
+                {selected && <span className="nav-indicator" />}
+              </a>;
+            })}
+          </div>)}
         </nav>
         <div className="sidebar-bottom">
           <div className="local-badge"><ShieldCheck size={15} /><span>LOCAL ONLY</span></div>
@@ -550,33 +679,40 @@ function App() {
 
       <main className="main-area" id={activeView}>
         <header className="topbar">
-          <div className="breadcrumbs"><span>PLANNER</span><span className="crumb-slash">/</span><strong>{navigation.find(({ view }) => view === activeView)?.label.toUpperCase()}</strong></div>
+          <h2 className="visually-hidden">{viewLabel(activeView)}</h2>
+          <GlobalSearch gameData={gameData.active} onNavigate={goTo} />
           <div className="topbar-actions">
-            <span className="data-status"><span className="status-dot" /> DATASET THROUGH BUILD 27492932</span>
+            <span className="data-status" title={gameData.active ? `Game data imported ${new Date(gameData.active.importedAt).toLocaleString()}` : 'Bundled planner data'}><span className="status-dot" /> {gameData.active ? gameDataLabel(gameData.active).toUpperCase() : `DATASET BUILD ${bundledDatasetBuild}`}</span>
             {importedSave && <span className="save-location-label" title={importedSave.name}>{importedSave.name}</span>}
-            <button className="icon-button" type="button" title="Choose save directory or import a save" aria-label="Choose save directory or import a save" onClick={() => setSaveImportOpen(true)}><FolderOpen size={17} /></button>
-            <button className="icon-button" type="button" title={saveLocation?.fileName ? `Refresh ${saveLocation.fileName}` : 'Choose a save directory and file first'} aria-label="Refresh selected save" disabled={!isTauri() || !saveLocation?.fileName || refreshingSave} onClick={() => void refreshSelectedSave()}>
+            {localSave.active && localSave.lastLoaded && <span className="live-save-label" title={`Following ${localSave.lastLoaded.path}, saved by the game ${new Date(localSave.lastLoaded.lastModified).toLocaleTimeString()}`}><span className="status-dot" />LIVE</span>}
+            <button className="icon-button" type="button" title="Choose save folder or import a save" aria-label="Choose save folder or import a save" onClick={() => setSaveImportOpen(true)}><FolderOpen size={17} /></button>
+            {localSave.status ? <button className="icon-button" type="button" title="Load the latest local save" aria-label="Load the latest local save" disabled={localSave.loading} onClick={() => void localSave.loadLatest()}>
+              <RefreshCw className={localSave.loading ? 'spinning' : ''} size={16} />
+            </button> : <button className="icon-button" type="button" title={!folderAccess ? 'Automatic save refresh needs a Chromium browser' : saveLocation?.fileName ? `Refresh ${saveLocation.fileName}` : 'Choose a save folder and file first'} aria-label="Refresh selected save" disabled={!folderAccess || !saveLocation?.fileName || refreshingSave} onClick={() => void refreshSelectedSave()}>
               <RefreshCw className={refreshingSave ? 'spinning' : ''} size={16} />
-            </button>
+            </button>}
           </div>
         </header>
 
         {activeView === 'dashboard' ? <SkillDashboard
           save={importedSave}
+          gameData={gameData.active}
+          journalRevision={journalRevision}
           onImport={() => setSaveImportOpen(true)}
           onSelect={openSkill}
           onOpenPlanner={(skill) => { setProgressionSkill(skill); setActiveView('progression'); }}
-          refreshError={refreshError}
+          onNavigate={goTo}
+          refreshError={refreshError ?? (localSave.active ? localSave.error : null)}
         /> : activeView === 'profiles' ? <CharacterProfilesView
           activeSave={importedSave}
           usingSavedProfile={usingSavedProfile}
           autoRefreshEnabled={autoRefreshEnabled}
-          onLoad={(save) => loadCharacter(save, 'profile')}
+          onLoad={(save) => { localSave.pause(); loadCharacter(save, 'profile'); }}
           onImport={() => setSaveImportOpen(true)}
         /> : activeView === 'settings' ? <div className="content-wrap settings-view">
           <section className="page-heading">
             <div className="heading-icon"><Cog size={21} /></div>
-            <div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p className="heading-subtitle">Customize the planner’s appearance and save refresh.</p></div>
+            <div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p className="heading-subtitle">Appearance, game data and save refresh.</p></div>
           </section>
           <section className="settings-section" aria-labelledby="appearance-title">
             <div className="settings-section-heading"><h2 id="appearance-title">Appearance</h2></div>
@@ -591,10 +727,13 @@ function App() {
             </label>
             {colorSchemeError && <p className="setting-hint" role="status">The color scheme could not be saved on this device.</p>}
           </section>
+          <GameDataSettings state={gameData} bundledBuild={bundledDatasetBuild} calculatorData={calculatorData}
+            icons={{ shown: gameIcons.count, available: gameData.icons.size, enabled: showIcons, onToggle: updateShowIcons }} />
+          <LocalSaveSettings state={localSave} />
           <section className="settings-section" aria-labelledby="save-refresh-title">
             <div className="settings-section-heading"><span className="section-kicker">SAVE SYNC</span><h2 id="save-refresh-title">Character save</h2></div>
             <label className="setting-row" htmlFor="auto-refresh-save">
-              <span className="setting-copy"><strong>Automatically refresh selected save</strong><small>Re-read the selected file and update imported character data while the app is open.</small></span>
+              <span className="setting-copy"><strong>Automatically refresh selected save</strong><small>Re-read the file chosen in the save folder while the planner is open (Chrome, Edge, Brave, Arc). Unchanged files are skipped, so short intervals are cheap. Not needed while the latest local save is followed.</small></span>
               <input id="auto-refresh-save" className="setting-checkbox" type="checkbox" checked={autoRefreshEnabled} onChange={(event) => updateAutoRefresh(event.target.checked)} />
             </label>
             <label className="setting-row refresh-interval-setting">
@@ -616,15 +755,47 @@ function App() {
             </label>
             {refreshIntervalError && <p id="refresh-interval-error" className="setting-hint" role="status">{refreshIntervalError}</p>}
             <div className="setting-detail"><span>SELECTED FILE</span><strong>{saveLocation?.fileName || 'No save selected'}</strong></div>
-            <div className="setting-detail"><span>DIRECTORY</span><strong className="setting-path">{saveLocation?.directory || 'Choose a save directory from the import button'}</strong></div>
+            <div className="setting-detail"><span>FOLDER</span><strong className="setting-path">{saveLocation?.directory || 'Choose a save folder from the import button'}</strong></div>
+            {!folderAccess && <p className="setting-hint">This browser cannot keep access to the save folder, so automatic refresh is off. Use Chrome, Edge, Brave or Arc for live refresh.</p>}
             {autoRefreshEnabled && (!saveLocation?.directory || !saveLocation.fileName)
               ? <p className="setting-hint">Select a save file before automatic refresh can start.</p>
               : autoRefreshEnabled && usingSavedProfile && <p className="setting-hint">Auto-refresh is paused while you use a saved profile.</p>}
           </section>
-          <p className="settings-privacy">Preferences and the selected path are stored on this device. Save data is only reread locally and is never uploaded.</p>
+          <p className="settings-privacy">Preferences and folder access are stored in this browser. Saves are decoded locally and are never uploaded.</p>
         </div> : activeView === 'progression' ? <Suspense fallback={<p className="content-wrap" role="status">Loading progression plans…</p>}>
           <ProgressionPlansView selectedSkill={progressionSkill} onSelectSkill={setProgressionSkill}
             save={importedSave} inventoryOverrides={inventoryOverrides} formatDuration={formatDuration} />
+        </Suspense> : activeView === 'advisor' ? <Suspense fallback={<p className="content-wrap" role="status">Working out next steps…</p>}>
+          <AdvisorView save={importedSave} gameData={gameData.active} onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')}
+            onOpenQuest={(id) => { setFocusQuest(id); setActiveView('quests'); }}
+            onOpenItem={(id) => { setSourceItem(id); setActiveView('items'); }}
+            onOpenGuild={(skill) => { setGuildSkill(skill); setActiveView('guild'); }} />
+        </Suspense> : activeView === 'quests' ? <Suspense fallback={<p className="content-wrap" role="status">Loading quests…</p>}>
+          <QuestsView save={importedSave} gameData={gameData.active} focusQuest={focusQuest} onImportSave={() => setSaveImportOpen(true)}
+            onOpenSettings={() => setActiveView('settings')} onOpenItem={(id) => { setSourceItem(id); setActiveView('items'); }} />
+        </Suspense> : activeView === 'guild' ? <Suspense fallback={<p className="content-wrap" role="status">Loading the Mastery Guild…</p>}>
+          <MasteryGuildView save={importedSave} gameData={gameData.active} skill={guildSkill} onSelectSkill={setGuildSkill}
+            onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'skills' ? <Suspense fallback={<p className="content-wrap" role="status">Loading skill setup…</p>}>
+          <SkillSetupView save={importedSave} gameData={gameData.active} skill={setupSkill} onSelectSkill={setSetupSkill}
+            onOpenItem={(id) => { setSourceItem(id); setActiveView('items'); }}
+            onOpenGuild={(entity) => { setGuildSkill(entity); setActiveView('guild'); }}
+            onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'items' ? <Suspense fallback={<p className="content-wrap" role="status">Loading item sources…</p>}>
+          <ItemSourcesView save={importedSave} gameData={gameData.active} item={sourceItem} onSelectItem={setSourceItem}
+            onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'combat' ? <Suspense fallback={<p className="content-wrap" role="status">Loading the combat simulator…</p>}>
+          <CombatView save={importedSave} gameData={gameData.active} route={combatRoute} onRoute={setCombatRoute}
+            onOpenItem={(id) => { setSourceItem(id); setActiveView('items'); }}
+            onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'hunting' ? <Suspense fallback={<p className="content-wrap" role="status">Loading the Hunting journal…</p>}>
+          <HuntingJournalView save={importedSave} gameData={gameData.active} revision={journalRevision}
+            onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'unlocks' ? <Suspense fallback={<p className="content-wrap" role="status">Loading unlocks…</p>}>
+          <UnlocksView save={importedSave} gameData={gameData.active} onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')} />
+        </Suspense> : activeView === 'bank' ? <Suspense fallback={<p className="content-wrap" role="status">Loading your bank…</p>}>
+          <BankView save={importedSave} gameData={gameData.active} onImportSave={() => setSaveImportOpen(true)} onOpenSettings={() => setActiveView('settings')}
+            onOpenItem={(id) => { setSourceItem(id); setActiveView('items'); }} />
         </Suspense> : activeView === 'comparison' ? <Suspense fallback={<p className="content-wrap" role="status">Loading action comparison…</p>}>
           <ActionComparisonView save={importedSave} inventoryOverrides={inventoryOverrides} formatDuration={formatDuration} />
         </Suspense> : activeView === 'database' ? <Suspense fallback={<p className="content-wrap" role="status">Loading game database…</p>}>
@@ -699,6 +870,11 @@ function App() {
               </div>
               {actionLocked && <p className="unlock-warning">This action requires level {requiredActionLevel}. The estimate assumes you unlock it first.</p>}
               {prerequisiteNote && <p className="unlock-warning">{prerequisiteNote} Check your progress in-game before using this estimate.</p>}
+              {action.gameDataStatus && <p className={`field-note game-data-note ${action.gameDataStatus}`}>
+                {action.gameDataStatus === 'added' ? 'New in the imported game data. Built from the game\'s recipe; bonuses specific to this recipe are not modelled yet.'
+                  : action.gameDataStatus === 'missing' ? 'Not in the imported game data. The game may have removed or renamed it; this estimate uses the bundled values.'
+                  : `Updated from the imported game data: ${action.gameDataNotes?.join('; ')}.`}
+              </p>}
               {beastcrafting && currentXp === 0 && <p className="field-note">Unlocks at Hunting level 15 after trapping a Bushland Rabbit.</p>}
               {mining && <p className="field-note">{chanceFormat.format(mining.breakChance * 100)}% break chance per {mining.hitTiming.secondsPerHit}s hit · {mining.hitTiming.maximumHits} hits maximum</p>}
               {artisan && <p className="field-note">{artisan.steps} {artisan.steps === 1 ? 'step' : 'steps'} per batch · {artisan.secondsPerStep}s per step</p>}
@@ -799,7 +975,27 @@ function App() {
               />}
               <details className="modifier-details" open>
                 <summary><Sparkles size={15} /><span>Modifiers</span></summary>
-                {woodcutting && importedSave && <div className="modifier-disclaimer">
+                {engineBonuses && <div className="modifier-disclaimer">
+                  <label><input type="checkbox" checked={useImportedBonuses} onChange={(event) => setUseImportedBonuses(event.target.checked)} /> Apply imported bonuses</label>
+                  {useImportedBonuses && <>
+                    <p>From your save for {engineBonuses.recipe.name}: {[
+                      `+${engineBonuses.xpPercent}% XP`,
+                      engineBonuses.doublingPercent > 0 && `${engineBonuses.doublingPercent}% doubling`,
+                      engineBonuses.stepSkippingPercent > 0 && `${engineBonuses.stepSkippingPercent}% step skipping`,
+                      Math.abs(engineBonuses.intervalFactor - 1) > 0.0005 && `${Math.round((1 - engineBonuses.intervalFactor) * 1000) / 10}% faster`,
+                      engineBonuses.cookingProficiency > 0 && `+${engineBonuses.cookingProficiency} proficiency`,
+                      engineBonuses.thievingStealth !== 0 && `${engineBonuses.thievingStealth > 0 ? '+' : ''}${engineBonuses.thievingStealth} Stealth`,
+                      engineBonuses.thievingPerceptionPercent !== 0 && `${engineBonuses.thievingPerceptionPercent}% target Perception`,
+                      engineBonuses.knowledgePercent > 0 && `+${engineBonuses.knowledgePercent}% knowledge`,
+                      engineBonuses.journalLevel !== null && `journal level ${engineBonuses.journalLevel}`,
+                    ].filter(Boolean).join(' · ')}.</p>
+                    {engineBonuses.bonuses.length > 0 ? <ul className="engine-bonus-list">
+                      {engineBonuses.bonuses.map((bonus, index) => <li key={`${bonus.source.id}-${index}`}>{bonus.source.name} · {bonus.text}</li>)}
+                    </ul> : <p>No bonuses in this save reach this action.</p>}
+                    <p>Gear, guild ranks, star map nodes and upgrades all count. <a href={`#skills/${calculatorSkill}`}>Compare gear in Skill setup</a>.</p>
+                  </>}
+                </div>}
+                {woodcutting && importedSave && !engineBonuses && <div className="modifier-disclaimer">
                   <label><input type="checkbox" checked={useImportedBonuses} onChange={(event) => setUseImportedBonuses(event.target.checked)} /> Apply imported bonuses</label>
                   {(importedBonuses?.length || deedree?.nodeBonuses.length || deedree?.hasWeakSpotBonus || activeEffects.length || healthReduction || bushOutputBonus) ? <ul>
                     {importedBonuses?.map((bonus) => <li key={bonus.item}><a href={bonus.source} target="_blank" rel="noreferrer">{bonus.name}</a> +{bonus.percentage}% XP</li>)}
@@ -824,7 +1020,7 @@ function App() {
                     {mastery.nestQuantityBonus > 0 && <p>Bird Nest and Eagle Nest drops each grant {mastery.nestQuantityBonus} extra nest.</p>}
                   </div> : <p>Mastery Guild rank unavailable. Refresh or reimport a supported save.</p>}
                 </div>}
-                {thieving && importedSave && <div className="modifier-disclaimer">
+                {thieving && importedSave && !engineBonuses && <div className="modifier-disclaimer">
                   <label><input type="checkbox" checked={useImportedBonuses} onChange={(event) => setUseImportedBonuses(event.target.checked)} /> Apply imported bonuses</label>
                   {useImportedBonuses && <>
                     {perceptionDistractions.length > 0 || stealthEquipment.length > 0 ? <ul>
@@ -834,7 +1030,7 @@ function App() {
                     {(importedSave.shopPurchases == null || importedSave.thievingToolbelt == null) && <p>Some bonus data is unavailable. Reread the original save with the current desktop app.</p>}
                   </>}
                 </div>}
-                {beastcrafting && importedSave && <div className="modifier-disclaimer">
+                {beastcrafting && importedSave && !engineBonuses && <div className="modifier-disclaimer">
                   <label><input type="checkbox" checked={useImportedBonuses} onChange={(event) => setUseImportedBonuses(event.target.checked)} /> Apply imported bonuses</label>
                   {beastcraftingStations && (beastcraftingStations.purchased.length > 0 ? <ul>
                     {beastcraftingStations.purchased.map(({ id, name, stepSkipping, doubling, preservation }) => <li key={id}>
@@ -1088,7 +1284,8 @@ function App() {
         initialLocation={saveLocation}
         onClose={() => setSaveImportOpen(false)}
         onLocationChange={updateSaveLocation}
-        onLoaded={loadCharacter}
+        onLoaded={(save, source, modified) => { localSave.pause(); loadCharacter(save, source, modified); }}
+        localSave={localSave.status ? { folder: localSave.status.folder, onUseLatest: () => { setSaveImportOpen(false); void localSave.loadLatest(); } } : undefined}
         onUseWoodcuttingXp={(xp) => {
           updateTraining('Woodcutting', { xpOverride: xp });
           setSelectedSkill('Woodcutting');
@@ -1097,6 +1294,8 @@ function App() {
         }}
       />}
     </div>
+    </GameIconsContext.Provider>
+    </CalculatorDataContext.Provider>
   );
 }
 
