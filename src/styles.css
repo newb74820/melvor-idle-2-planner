@@ -225,6 +225,7 @@ h1 { margin-bottom: 4px; font-size: 24px; font-weight: 600; letter-spacing: 0; }
 :is(.farming-table, .ranching-table) th:first-child { padding-left: 0; text-align: left; }
 :is(.farming-table, .ranching-table) td { font-family: var(--mono); }
 .ranching-cohort { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ranching-detail { display: block; margin-top: 3px; color: var(--soft); font-weight: 400; white-space: normal; }
 .ranching-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .planner-note { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .planner-results .primary-result { display: grid; gap: 8px; }

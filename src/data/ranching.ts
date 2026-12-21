@@ -97,5 +97,12 @@ export const ranchEnclosures = enclosures.map(([id, name, level, capacity, anima
   id, name, level, capacity, animalIds, requirement,
 }));
 
+export const ranchTreatNames: Readonly<Record<string, string>> = {
+  SpikemossLeaf: 'Spikemoss Leaf', Duskleaf: 'Duskleaf', Corn: 'Corn', SnapeGrass: 'Snape Grass', Pumpkin: 'Pumpkin',
+  SporlyleHerb: 'Sporlyle Herb', LarxHerb: 'Larx Herb', Apple: 'Apple', Peach: 'Peach', Mango: 'Mango', Lobster: 'Lobster',
+  Mealworm: 'Mealworm', Bone: 'Bone', Sunflower: 'Sunflower', MarigoldFlower: 'Marigold Flower', RosemaryFlower: 'Rosemary Flower',
+  RabbitMeat: 'Rabbit Meat', GriffinSteak: 'Griffin Steak', BlackOpal: 'Black Opal',
+};
+
 export type RanchAnimal = typeof ranchAnimals[number];
 export type RanchEnclosure = typeof ranchEnclosures[number];

@@ -73,6 +73,29 @@ export const combatSetupSchema = z.object({
   stance: gameId.nullable().optional(),
 });
 
+/** One animal on the ranch. Times are in minutes, as the game counts them. */
+export const ranchAnimalStateSchema = z.object({
+  animal: gameId,
+  variant: gameId,
+  hunger: z.number().finite(),
+  safety: z.number().finite(),
+  satisfaction: z.number().finite(),
+  /** Treats it is getting now. */
+  treats: z.array(gameId).max(64),
+  minutesLeft: z.number().finite(),
+  /** Zero or negative once it has grown up. */
+  minutesToAdult: z.number().finite(),
+});
+
+/** One plot of ranch land with an enclosure built on it. */
+export const ranchLandSchema = z.object({
+  land: gameId,
+  enclosure: gameId,
+  animals: z.array(ranchAnimalStateSchema).max(1000),
+  /** Kinds the game buys again when one reaches the end of its life. */
+  autoBuy: z.array(gameId).max(64),
+});
+
 export const decodedSkillSchema = z.object({
   name: z.string().min(1).max(128),
   level: z.number().int().min(1).max(200).nullable(),
@@ -163,6 +186,8 @@ export const decodedSaveSchema = z.object({
     uniqueRareSpecies: z.number().int().nonnegative().nullable(),
     uniqueCollectables: z.number().int().nonnegative().nullable(),
   }).nullish(),
+  /** Built ranch enclosures and their animals; absent in profiles saved before this was read. */
+  ranching: z.array(ranchLandSchema).max(256).nullish(),
   unknownComponents: z.array(z.object({
     entity: z.string().min(1).max(256),
     component: z.string().min(1).max(256),

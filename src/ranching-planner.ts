@@ -8,6 +8,12 @@ export interface RanchCohort {
   count: number;
   ageHours: number | null;
   happinessPercent: number;
+  /** Whether these animals are bought again at the end of their life; the plan's own setting when left out. */
+  replace?: boolean;
+  /** Eaten by each animal once every 24 hours. */
+  treats?: readonly ItemAmount[];
+  /** A variant with twice the products. Its replacement is a standard animal. */
+  doubleYield?: boolean;
 }
 
 export interface RanchPen {
@@ -41,13 +47,13 @@ export function calculateRanchingPlan({ pens, currentXp, goal, replace, inventor
       if (!Number.isSafeInteger(count) || count <= 0 || !Number.isFinite(happinessPercent) || happinessPercent < 0) {
         throw new RangeError('Enter a positive whole animal count and non-negative happiness.');
       }
-      const age = Math.floor((ageHours ?? 0) * 60);
+      const age = Math.round((ageHours ?? 0) * 60);
       if (!Number.isSafeInteger(age) || age < 0 || age >= animal.lifespanMinutes) {
         throw new RangeError(`${animal.name} age must be less than its lifespan of ${animal.lifespanMinutes / 60} hours.`);
       }
       const young = age < animal.maturityMinutes;
       return {
-        ...row, young, purchased: ageHours === null ? count : 0,
+        ...row, replace: row.replace ?? replace, young, purchased: ageHours === null ? count : 0,
         nextChange: (young ? animal.maturityMinutes : animal.lifespanMinutes) - age,
       };
     });
@@ -82,10 +88,10 @@ export function calculateRanchingPlan({ pens, currentXp, goal, replace, inventor
     if (availableTicks > 0) {
       const production = new Map<string, ItemAmount>();
       let xpPerTick = 0;
-      for (const { animal, count, happinessPercent, young } of active) {
+      for (const { animal, count, happinessPercent, young, doubleYield } of active) {
         const factor = count * (young ? 0.5 : 1) * (happinessPercent / 100);
         xpPerTick += animal.xp * factor;
-        for (const item of animal.products) addItem(production, item, item.quantity * factor);
+        for (const item of animal.products) addItem(production, item, item.quantity * factor * (doubleYield && !young ? 2 : 1));
       }
       if (!Number.isFinite(xpPerTick)) throw new RangeError('The production estimate is outside the supported range.');
       const remaining = needed === undefined ? undefined : needed - xpGained;
@@ -96,8 +102,10 @@ export function calculateRanchingPlan({ pens, currentXp, goal, replace, inventor
         // Round once per hour after combining the same product across all enclosures.
         addItem(products, item, Math.floor(item.quantity + item.quantity * Number.EPSILON * 2) * ticks);
       }
-      for (const { animal, count } of active) {
+      const treatMeals = Math.floor((lastTick + ticks) / 24) - Math.floor(lastTick / 24);
+      for (const { animal, count, treats = [] } of active) {
         for (const item of animal.feed) addItem(feed, item, item.quantity * count * ticks);
+        for (const item of treats) addItem(feed, item, item.quantity * count * treatMeals);
       }
       xpGained += xpPerTick * ticks;
       lastTick += ticks;
@@ -114,8 +122,9 @@ export function calculateRanchingPlan({ pens, currentXp, goal, replace, inventor
       if (row.young) {
         row.young = false;
         row.nextChange = transition + row.animal.lifespanMinutes - row.animal.maturityMinutes;
-      } else if (replace) {
+      } else if (row.replace) {
         row.young = true;
+        row.doubleYield = false;
         row.purchased += row.count;
         xpGained += row.count * row.animal.xp;
         row.nextChange = transition + row.animal.maturityMinutes;

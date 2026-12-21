@@ -96,7 +96,9 @@ Elapsed time assumes prompt harvests and replanting. Crop inputs are compared ag
 
 Enclosures produce concurrently at one-hour ticks. At fixed happiness, the planner multiplies each animal's base XP and products by its happiness and its age factor. The age factor is 0.5 for children and 1 for standard adults. Product quantities are combined by item before rounding down each hourly payout. New purchases grant base XP immediately. [Ranching mechanics](https://melvoridle.wiki/melvor-idle-2/mechanics/ranching)
 
-The first tick is assumed to occur one hour into the estimate. Maturity and expiry are applied before production at the same timestamp. Optional replacement buys a new child at expiry. Feed uses the base hourly rate and compares against starting stock without adjusting happiness when the plan reports a shortfall. The estimate assumes the selected enclosures are built and excludes repair and construction costs, variants other than the standard adult, breeding, and petting XP.
+The first tick is assumed to occur one hour into the estimate. Maturity and expiry are applied before production at the same timestamp. Optional replacement buys a new child at expiry. Feed uses the base hourly rate and compares against starting stock without adjusting happiness when the plan reports a shortfall. An imported ranch takes each animal's hunger, enclosure safety and satisfaction from the save: happiness is 30% hunger, 30% safety (full at 75% condition or better) and 40% satisfaction, plus Qimican Major 4 and equipped Ranching items. Satisfaction already holds treats, petting and pack bonuses, so happiness can pass 100%. Treats are budgeted at one of each per animal every 24 hours. Replacement follows the save's auto-buy list for each enclosure. Variants with doubled products keep them until they are replaced.
+
+The estimate assumes the selected enclosures are built and excludes repair and construction costs, other variant bonuses, breeding, and petting XP.
 
 ## Validation
 

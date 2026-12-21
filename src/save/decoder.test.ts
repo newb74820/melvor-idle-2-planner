@@ -150,6 +150,37 @@ describe('save decoder', () => {
     });
   });
 
+  it('reads ranch enclosures, their animals and the buy-again choice', () => {
+    const animal = (variant: string, minutesLeft: number, minutesToAdult: number) => (writer: Writer) => writer
+      .string('MelvorBase:Sheep').i32(98).byte(0).f64(1).f64(0.87).f64(1.04).byte(0).i32(3).string(`MelvorBase:${variant}`)
+      .i32(1).byte(1).string('MelvorBase:Apple').f64(minutesLeft).f64(minutesToAdult).f64(100);
+    const enclosure = (autoBuy: string[], trailing = 0) => {
+      const writer = w().bytes(new Uint8Array(21)).f64(0.87).i32(2);
+      animal('SheepAdult', 54, -6858)(writer);
+      animal('SheepChild', 6960, 48)(writer);
+      writer.i32(autoBuy.length);
+      for (const id of autoBuy) writer.string(id);
+      return writer.bytes(new Uint8Array(25 + trailing)).done();
+    };
+    const plot = (built: Uint8Array) => w().bytes([1, 1]).string('MelvorBase:CowSheepEnclosureI').i32(built.length).bytes(built).done();
+    const ranch = (built: Uint8Array) => parseDecompressedSave(buildSave([['MelvorBase:Ranching', [['MelvorBase:Passive',
+      w().bytes(new Uint8Array(69)).table([['MelvorBase:Land1', plot(built)], ['MelvorBase:Land2', w().bytes([0, 0]).done()]]).i32(0).done()]]]]));
+
+    const save = ranch(enclosure(['MelvorBase:Sheep']));
+    expect(decodedSaveSchema.parse(save).ranching).toEqual([{
+      land: 'Land1', enclosure: 'CowSheepEnclosureI', autoBuy: ['Sheep'],
+      animals: [
+        { animal: 'Sheep', variant: 'SheepAdult', hunger: 1, safety: 0.87, satisfaction: 1.04, treats: ['Apple'], minutesLeft: 54, minutesToAdult: -6858 },
+        { animal: 'Sheep', variant: 'SheepChild', hunger: 1, safety: 0.87, satisfaction: 1.04, treats: ['Apple'], minutesLeft: 6960, minutesToAdult: 48 },
+      ],
+    }]);
+    expect(ranch(enclosure([])).ranching?.[0].autoBuy).toEqual([]);
+    // A layout this decoder does not know is left out, not guessed.
+    const changed = ranch(enclosure([], 1));
+    expect(changed.ranching).toBeNull();
+    expect(changed.unknownComponents).toMatchObject([{ entity: 'Ranching', component: 'Passive' }]);
+  });
+
   it('reads bank tabs written by versions 29, 32 and 34', () => {
     for (const icon of ['absent', 'none', 'MelvorBase:NormalLog']) {
       const save = parseDecompressedSave(buildSave([['MelvorBase:Bank', [['MelvorBase:Inventory', inventory(icon)]]]]));

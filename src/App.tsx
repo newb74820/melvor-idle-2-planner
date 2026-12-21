@@ -837,7 +837,7 @@ function App() {
           : selectedSkill === 'Farming' ? <FarmingCalculator initialCropId={passiveAction?.skill === 'Farming' ? passiveAction.id : undefined}
               savedXp={selectedProgress?.xp} inventory={planningInventory} formatDuration={formatDuration} />
           : selectedSkill === 'Ranching' ? <RanchingCalculator initialAnimalId={passiveAction?.skill === 'Ranching' ? passiveAction.id : undefined}
-            savedXp={selectedProgress?.xp} inventory={planningInventory}
+            save={importedSave} savedXp={selectedProgress?.xp} inventory={planningInventory}
             gold={importedSave?.wallet.GoldPieces} formatDuration={formatDuration} />
           : hasCalculator(selectedSkill) ? <>
           <section className="calculator-grid" aria-label={`${selectedSkill} calculator`}>

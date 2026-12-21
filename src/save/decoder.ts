@@ -728,6 +728,58 @@ function parseSlayerTasks(payload: Uint8Array): SlayerTasks {
   return tasks;
 }
 
+type RanchLands = NonNullable<DecodedSave['ranching']>;
+
+/**
+ * Ranch land: shared timers and settings, then each plot with its enclosure, animals and the kinds set to be bought
+ * again. Each plot must be read exactly. Lifetime variant counts and the plot display order follow and are not needed.
+ */
+function parseRanching(payload: Uint8Array): RanchLands {
+  const reader = new Reader(payload);
+  reader.take(4 * 13 + 9 + 8); // Four hourly and daily timers, nine flags, the game clock.
+  const lands: RanchLands = [];
+  for (const [land, bytes] of reader.table()) {
+    const plot = new Reader(bytes);
+    plot.strictFlag('Ranch land');
+    if (!plot.strictFlag('Ranch enclosure')) {
+      plot.expectEmpty('Ranch land');
+      continue;
+    }
+    const enclosure = itemId(plot, 'A ranch enclosure');
+    const built = new Reader(plot.take(plot.i32()));
+    plot.expectEmpty('Ranch land');
+    built.take(21); // Maintenance timer.
+    finite(built.f64(), 'Enclosure condition');
+    const animals: RanchLands[number]['animals'] = [];
+    for (let index = built.count(); index > 0; index--) {
+      const animal = itemId(built, 'A ranch animal');
+      built.take(5); // A display value per variant and a flag.
+      const hunger = finite(built.f64(), 'Animal hunger');
+      const safety = finite(built.f64(), 'Animal safety');
+      const satisfaction = finite(built.f64(), 'Animal satisfaction');
+      built.take(5); // A flag and a counter.
+      const variant = itemId(built, 'A ranch animal variant');
+      const treats: string[] = [];
+      for (let treat = built.count(); treat > 0; treat--) {
+        const eating = built.strictFlag('Ranch treat');
+        const item = itemId(built, 'A ranch treat');
+        if (eating) treats.push(item);
+      }
+      const minutesLeft = finite(built.f64(), 'Animal lifespan');
+      const minutesToAdult = finite(built.f64(), 'Animal growth');
+      built.f64(); // Minutes until it wants petting again.
+      animals.push({ animal, variant, hunger, safety, satisfaction, treats, minutesLeft, minutesToAdult });
+    }
+    const autoBuy: string[] = [];
+    for (let index = built.count(); index > 0; index--) autoBuy.push(itemId(built, 'An auto-buy animal'));
+    built.take(21); // Breeding timer.
+    built.take(4);
+    built.expectEmpty('Ranch enclosure');
+    lands.push({ land: shortId(land), enclosure, animals, autoBuy });
+  }
+  return lands;
+}
+
 function emptyCombat(): CombatSave {
   return { activeLoadout: null, loadoutNames: {}, current: {}, weaponStances: {}, loadouts: {} };
 }
@@ -820,6 +872,7 @@ export function parseDecompressedSave(data: Uint8Array): DecodedSave {
     pets: null,
     equipment: null,
     huntingJournal: null,
+    ranching: null,
     unknownComponents: [],
   };
   const skillNames = new Set<string>();
@@ -929,6 +982,8 @@ export function parseDecompressedSave(data: Uint8Array): DecodedSave {
         optional(() => { save.slayerTasks = parseSlayerTasks(payload); });
       } else if (entityName === 'MelvorBase:Hunting' && component === 'Journal') {
         optional(() => { save.huntingJournal = parseHuntingJournal(payload); });
+      } else if (entityName === 'MelvorBase:Ranching' && component === 'Passive') {
+        optional(() => { save.ranching = parseRanching(payload); });
       } else if (entityName === 'MelvorBase:Shop' && component === 'Shop') {
         optional(() => { save.shopPurchases = parseShopPurchases(payload); });
       } else if (entityName === 'MelvorBase:Astrology' && component === 'Action') {
