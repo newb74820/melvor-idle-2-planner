@@ -1293,6 +1293,16 @@ h1 { margin-bottom: 4px; font-size: 24px; font-weight: 600; letter-spacing: 0; }
 }
 .engine-bonus-list { max-height: 220px; overflow-y: auto; }
 
+/* Agility technique planner */
+.agility-techniques { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.agility-techniques .ss-slot { gap: 5px; }
+.agility-plan-fields { grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1.6fr); margin-bottom: 14px; }
+.agility-planner .resource-summary { margin: 14px 0 10px; }
+@media (max-width: 760px) {
+  .agility-techniques { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+  .agility-plan-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* The game's own pictures, from the player's install (src/components/GameIcon.tsx). They sit before a name and only
    ever add to it, so each layout reads the same without them. */
 .game-icon { display: inline-block; flex: none; margin-right: 6px; vertical-align: middle; object-fit: contain; }

@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { version as plannerVersion } from '../package.json';
 import { calculateActionPlan, type CalculationResult, type SkillAction } from './calculator';
 import { AgilityModifierFields, AgilityObstacleSummary, AgilityTechniqueFields, startingAgilityXp, type AgilitySettings } from './components/AgilityFields';
+import AgilityRankPlanner from './components/AgilityRankPlanner';
 import CharacterProfilesView from './components/CharacterProfilesView';
 import CombatCalculator from './components/CombatCalculator';
 import FarmingCalculator from './components/FarmingCalculator';
@@ -22,7 +23,9 @@ import { useLocalSave } from './save/useLocalSave';
 import { describeFolderError, hasFolderPermission, loadSaveFromFolder, rememberedSaveFolder, supportsFolderAccess } from './save/save-folder';
 import SkillDashboard, { skillIcons } from './components/SkillDashboard';
 import { TrainingDamageSummary, TrainingFoodFields, type TrainingFoodSettings } from './components/TrainingFood';
-import { calculateAgilityPlan, type AgilityModifiers } from './data/agility';
+import { calculateAgilityPlan, combineAgilityModifiers } from './data/agility';
+import type { AgilityAction } from './data/agility-courses';
+import type { PathBonuses } from './data/agility-route';
 import { astrologyObservationSeconds, availableAstrologyNodes, calculateAstrologyPlan, nextAstrologyThreshold, resolveAstrologyProgress, resolveAstrologyTelescopes } from './data/astrology';
 import { expectedArtisanSteps } from './data/artisan';
 import { resolveBeastcraftingStations } from './data/beastcrafting';
@@ -354,6 +357,19 @@ function App() {
   const progressPercent = progressTarget === 0 ? 100 : Math.min(100, (progressCurrent / progressTarget) * 100);
   const extraProducts = useMemo(() => expectedExtraProducts(action), [action]);
   const randomProducts = !!(fishing || thieving || hunting) || doublingPercentage > 0;
+  const damageAvoidanceShare = (agilitySettings?.damageAvoidance ?? 0) / 100;
+  // The technique planner compares every path, so it needs each one's bonuses.
+  const savedPathBonuses = useMemo(() => {
+    if (!bonusContext || !useImportedBonuses || calculatorSkill !== 'Agility') return null;
+    return new Map(calculator.actions.map(({ id }) => [id, calculatorBonuses(bonusContext, saveBonuses, 'Agility', id)]));
+  }, [bonusContext, saveBonuses, useImportedBonuses, calculatorSkill, calculator]);
+  const agilityBonusesFor = useMemo(() => (path: AgilityAction): PathBonuses => {
+    const saved = savedPathBonuses?.get(path.id);
+    return {
+      modifiers: combineAgilityModifiers({ ...agilitySettings?.modifiers, damageAvoidance: damageAvoidanceShare }, saved?.agility ?? {}),
+      xpMultiplier: 1 + ((saved?.xpPercent ?? 0) + percentageBonus) / 100,
+    };
+  }, [savedPathBonuses, agilitySettings?.modifiers, damageAvoidanceShare, percentageBonus]);
   const plan = useMemo<CalculationResult | ReturnType<typeof calculateCookingPlan> | ReturnType<typeof calculateThievingPlan> | ReturnType<typeof calculateHuntingPlan> | ReturnType<typeof calculateAgilityPlan> | ReturnType<typeof calculateAstrologyPlan>>(() => {
     const input = {
       currentXp,
@@ -368,13 +384,7 @@ function App() {
     if (thieving) return calculateThievingPlan({ ...input, action: thieving }, totalBonusStealth, damageAvoidance / 100, perceptionBonusPercentage);
     if (agility) {
       // Modifiers typed in add to the ones read from the save.
-      const typed: AgilityModifiers = { ...agilitySettings?.modifiers, damageAvoidance: (agilitySettings?.damageAvoidance ?? 0) / 100 };
-      const read: AgilityModifiers = engine?.agility ?? {};
-      const modifiers = Object.fromEntries([...new Set([...Object.keys(typed), ...Object.keys(read)])].map((key) => {
-        const total = (typed[key as keyof AgilityModifiers] ?? 0) + (read[key as keyof AgilityModifiers] ?? 0);
-        // Difficulty reduction is in points; the rest are chances or shares.
-        return [key, key === 'difficultyReduction' ? total : Math.min(key === 'intervalReduction' ? 0.95 : 1, total)];
-      })) as AgilityModifiers;
+      const modifiers = combineAgilityModifiers({ ...agilitySettings?.modifiers, damageAvoidance: damageAvoidanceShare }, engine?.agility ?? {});
       return calculateAgilityPlan({ ...input, action: agility }, startingAgilityXp(agilitySettings ?? {}, importedTechniqueXp), modifiers);
     }
     if (hunting) {
@@ -396,7 +406,7 @@ function App() {
       },
     });
     return herblore ? { ...actionPlan, trainingSeconds: brewingSeconds(herblore.brewTiming, actionPlan.actions) * intervalFactor } : actionPlan;
-  }, [action, agility, agilitySettings, importedTechniqueXp, astrology, currentKnowledge, knowledgeBonus, knowledgeTarget, cooking, herblore, thieving, hunting, huntingTrap, useHuntingBait, journalLevel, totalBonusStealth, damageAvoidance, perceptionBonusPercentage, cookingProficiencyBonus, currentXp, flatBonus, totalPercentageBonus, doublingPercentage, effectiveInterval, intervalFactor, engine, planningInventory, primaryQuantityBonus, extraProducts, targetXp]);
+  }, [action, agility, agilitySettings, damageAvoidanceShare, importedTechniqueXp, astrology, currentKnowledge, knowledgeBonus, knowledgeTarget, cooking, herblore, thieving, hunting, huntingTrap, useHuntingBait, journalLevel, totalBonusStealth, damageAvoidance, perceptionBonusPercentage, cookingProficiencyBonus, currentXp, flatBonus, totalPercentageBonus, doublingPercentage, effectiveInterval, intervalFactor, engine, planningInventory, primaryQuantityBonus, extraProducts, targetXp]);
   const cookingPlan = 'budgetedAttempts' in plan ? plan : null;
   const thievingPlan = 'startingStealth' in plan ? plan : null;
   const agilityPlan = 'expectedStarts' in plan ? plan : null;
@@ -840,6 +850,9 @@ function App() {
             save={importedSave} savedXp={selectedProgress?.xp} inventory={planningInventory}
             gold={importedSave?.wallet.GoldPieces} formatDuration={formatDuration} />
           : hasCalculator(selectedSkill) ? <>
+          {agility && <AgilityRankPlanner actions={calculator.actions as AgilityAction[]} settings={agilitySettings ?? {}} importedXp={importedTechniqueXp}
+            agilityXp={currentXp} bonusesFor={agilityBonusesFor} fromSave={!!savedPathBonuses} inventory={planningInventory} formatDuration={formatDuration}
+            onUpdate={(patch) => updateTraining(calculatorSkill, { agility: { ...agilitySettings, ...patch } })} />}
           <section className="calculator-grid" aria-label={`${selectedSkill} calculator`}>
             <div className="input-panel">
               <div className="section-title-row">

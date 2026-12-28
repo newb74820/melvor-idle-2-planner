@@ -2,7 +2,7 @@
 // most, and the quickest way to the next Mastery Guild rank.
 
 import {
-  actionTotals, affectsAction, bonusesFor, collectBonuses, itemBonuses, reachesAction, toolbeltItem, type ActionTotals, type ActiveBonus,
+  actionTotals, affectsAction, bonusesFor, collectBonuses, itemBonuses, reachesAction, toolbeltItem, toolbeltSetBonuses, type ActionTotals, type ActiveBonus,
 } from './bonuses.ts';
 import type { AgilityModifiers } from '../data/agility.ts';
 import { combatTaskTime, combatXpRate, isCombatGoal, type CombatRates } from './combat-tasks.ts';
@@ -46,6 +46,9 @@ export interface GearOption {
   outputGain: number | null;
   /** Bonuses that do not change the chosen recipe's rates (other recipes, drops, other skills). */
   uncounted: ActiveBonus[];
+  /** Set bonuses this item would complete with the other pieces worn, and the names of worn sets it would break. */
+  setsGained: ActiveBonus[];
+  setsLost: string[];
   source: RankedSource | null;
 }
 
@@ -162,7 +165,9 @@ export function hasIngredients(context: ProgressContext, recipe: GameObject): bo
 
 /** Every item that fits a slot, with what it would change on the reference recipe. */
 export function slotOptions(context: ProgressContext, setup: SkillSetup, slot: SetupSlot, index: ItemIndex): GearOption[] {
-  const without = setup.bonuses.filter((bonus) => bonus.source.slot !== slot.id);
+  // Set bonuses depend on every slot, so each option counts its own.
+  const without = setup.bonuses.filter((bonus) => bonus.source.slot !== slot.id && !bonus.source.set);
+  const wornSets = setup.bonuses.filter((bonus) => bonus.source.set);
   const reference = setup.reference;
   const scope = reference ? recipeScope(reference.recipe) : null;
   const base = reference ? actionRate(reference.recipe, actionTotals(setup.bonuses, scope!)) : null;
@@ -171,7 +176,8 @@ export function slotOptions(context: ProgressContext, setup: SkillSetup, slot: S
     const info = toolbeltItem(context, object.Id);
     if (!info || info.slotType !== slot.type) continue;
     const bonuses = itemBonuses(context, object.Id, slot.id);
-    const rate = reference && base ? actionRate(reference.recipe, actionTotals([...without, ...bonuses], scope!)) : null;
+    const sets = bonusesFor(toolbeltSetBonuses(context, { entity: setup.entity, slot: slot.id, item: object.Id }), setup.entity);
+    const rate = reference && base ? actionRate(reference.recipe, actionTotals([...without, ...bonuses, ...sets], scope!)) : null;
     const xpGain = rate && base ? (rate.xp / rate.seconds) / (base.xp / base.seconds) - 1 : null;
     const outputGain = rate && base ? (rate.products / rate.seconds) / (base.products / base.seconds) - 1 : null;
     options.push({
@@ -184,6 +190,8 @@ export function slotOptions(context: ProgressContext, setup: SkillSetup, slot: S
       xpGain: xpGain === null ? null : round(xpGain),
       outputGain: outputGain === null ? null : round(outputGain),
       uncounted: scope ? bonuses.filter((bonus) => !affectsAction(bonus, scope) || !isRateStat(bonus.stat)) : bonuses,
+      setsGained: sets.filter((bonus) => !wornSets.some((worn) => worn.source.id === bonus.source.id)),
+      setsLost: [...new Set(wornSets.filter((worn) => !sets.some((bonus) => bonus.source.id === worn.source.id)).map((worn) => worn.source.name))],
       source: rankedSources(index, object.Id, context)[0] ?? null,
     });
   }
@@ -513,6 +521,11 @@ export function calculatorBonuses(context: ProgressContext, all: ActiveBonus[], 
       damageAvoidance: other('AvoidDamageChance'),
       damageReduction: Math.max(0, -other('PercentDamageTaken')),
       entryPreservation: other('EntryCostPreservationChance'),
+      flatIntervalSeconds: totals.flatIntervalMs / 1000,
+      techniqueDifficultyReduction: Object.fromEntries(Object.entries(totals.other).flatMap(([name, value]) => {
+        const [stat, technique] = name.split('@');
+        return stat === 'FlatObstacleDifficulty' && technique ? [[technique, -value]] : [];
+      })),
     },
     journalLevel: recipe.extra?.journalLevel ?? null,
     birdNestChancePercent: round(drop('WoodcuttingAction.FlatOnHitItemChance', 'BirdNest') * 100),

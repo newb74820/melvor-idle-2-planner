@@ -123,6 +123,8 @@ function OptionRow({ option, output, cost, onOpenItem }: { option: GearOption; o
       {counted.length > 0 && <p className="ss-option-bonus">{counted.map((bonus) => bonus.text).join(' · ')}</p>}
       {option.uncounted.length > 0 && <p className="ss-option-bonus muted">Also: {option.uncounted.map((bonus) => bonus.text).join(' · ')}</p>}
     </>}
+    {option.setsGained.length > 0 && <p className="ss-option-bonus">Completes {[...new Set(option.setsGained.map((bonus) => bonus.source.name))].join(', ')}: {option.setsGained.map((bonus) => bonus.text).join(' · ')}</p>}
+    {option.setsLost.length > 0 && <p className="ss-option-meta"><span className="bad">Breaks your {option.setsLost.join(', ')} bonus</span></p>}
   </li>;
 }
 

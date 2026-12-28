@@ -1,10 +1,14 @@
-import { agilityTechniques, type AgilityAction, type AgilityTechniqueProgress } from '../data/agility-courses';
+import { agilityTechniques, type AgilityAction, type AgilityTechnique, type AgilityTechniqueProgress } from '../data/agility-courses';
 import { agilityTechniqueLevel, techniqueLevelCap, techniqueXpAtLevel, type AgilityModifiers, type calculateAgilityPlan } from '../data/agility';
 import type { TrainingFoodSettings } from './TrainingFood';
 
 export interface AgilitySettings extends TrainingFoodSettings {
   techniqueLevels?: AgilityTechniqueProgress;
   modifiers?: AgilityModifiers;
+  /** The technique level planner's choices. */
+  planTechnique?: AgilityTechnique;
+  planTargets?: Partial<Record<AgilityTechnique, number>>;
+  planPathId?: string;
 }
 
 export function startingAgilityXp(settings: AgilitySettings, importedXp: AgilityTechniqueProgress | null | undefined) {
@@ -65,7 +69,11 @@ export function AgilityModifierFields({ action, modifiers, onChange }: {
   const fields = modifierFields.filter(([key]) =>
     (key !== 'entryPreservation' || action.inputs.length > 0) &&
     (key !== 'trapSuccessBonus' || action.obstacles.some(([technique]) => technique === null)));
-  return <div className="field-grid modifier-fields">
+  return <>
+  <label className="modifier-disclaimer"><input type="checkbox" checked={modifiers?.techniqueBonuses ?? true}
+    onChange={(event) => onChange({ ...modifiers, techniqueBonuses: event.target.checked })} /> Count technique bonuses on obstacles your levels meet
+    (Climbing 20% retry, Evading 8% faster, Balancing 15% trap success, Rappelling 10% skip)</label>
+  <div className="field-grid modifier-fields">
     {fields.map(([key, label, max, step]) => {
       const scale = key === 'difficultyReduction' ? 1 : 100;
       const value = Number(((modifiers?.[key] ?? 0) * scale).toFixed(2));
@@ -78,7 +86,8 @@ export function AgilityModifierFields({ action, modifiers, onChange }: {
         }} /><span>{scale === 1 ? 'LEVELS' : '%'}</span></span>
       </label>;
     })}
-  </div>;
+  </div>
+  </>;
 }
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });

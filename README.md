@@ -110,7 +110,7 @@ To run the frontend tests, use `npm.cmd test`.
 - Farming models 43 harvestable crops and compost recipes across concurrent plots. Plan a target level or time budget with orchard regrowth, base harvest yields, and bank-aware planting supplies.
 - Ranching models 20 animals in concurrent enclosures, with hourly production, maturity, lifespans, optional replacements, and bank-aware feed and treat budgets. It follows the ranch in your save: enclosures, animals with their ages and happiness, treats, and which kinds are set to be bought again. **Edit this setup** starts a changed copy.
 - Beastcrafting covers 145 recipes with imported station bonuses, bank-aware ingredient costs, and Resource Planner support.
-- Agility covers 57 selectable paths with imported technique progress, per-obstacle success, bank-aware food and arena ticket budgets, and projected technique levels.
+- Agility covers 57 selectable paths with imported technique progress, per-obstacle success, bank-aware food and arena ticket budgets, and projected technique levels. **Plan a technique level** picks the courses that take Climbing, Jumping, Evading, Balancing, or Rappelling to a level, with the time, runs, failures, and food for each step.
 - Astrology covers all 12 constellations with XP and Knowledge targets, imported node progress, and telescope bonuses.
 - The shared Combat calculator covers nine stances and all eight combat skills. Pick an enemy, enter custom stats, or select a dungeon to plan whole clears. Set goals for compatible skills to see their shared kills or clears and Hitpoints XP. Dungeon plans show the ordered fights and base completion items.
 - 22 Woodcutting actions referenced against the public Melvor2.com calculator for Early Access build `26724394`.

@@ -152,7 +152,11 @@ export function skillRecipes(context: ProgressContext, entity: string): SkillRec
           return [[technique, num(obstacle.Difficulty), num(obstacle.BaseInterval, 1000), num(obstacle.Damage)] as [string | null, number, number, number]];
         });
         // A path is done as part of its course: the course's place and requirements apply to it.
-        const object = { ...path, Location: course.Location, Requirements: course.Requirements };
+        // Some locations open with a star map node, or only show during a quest step.
+        const place = typeof course.Location === 'string' ? context.object('AgilityLocation', course.Location) : undefined;
+        const requirements = [course.Requirements, course.DisplayRequirements, place?.Requirements, place?.DisplayRequirements]
+          .flatMap((list) => (Array.isArray(list) ? list as unknown[] : []));
+        const object = { ...path, Location: course.Location, Requirements: requirements };
         return [recipe(object, many ? `${nameOf(course)} · ${nameOf(path)}` : nameOf(course), { obstacles, techniqueLevels: levels, course: course.Id })];
       });
     });
@@ -369,6 +373,7 @@ function agilityRate(recipe: SkillRecipe, totals: ActionTotals, xp: number): Act
     retryChance: clamp(other('RepeatFailedObstacleChance'), 0, 1),
     damageAvoidance: clamp(other('AvoidDamageChance'), 0, 1),
     damageReduction: clamp(-other('PercentDamageTaken'), 0, 1),
+    techniqueBonuses: true,
   });
   if (!(result.chance > 0)) return null;
   // The data gives a path's random products (Agility Marks) without saying how often they roll; counted once per completed path.

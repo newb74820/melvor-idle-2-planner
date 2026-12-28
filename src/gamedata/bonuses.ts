@@ -21,6 +21,8 @@ export interface BonusSource {
   name: string;
   /** Toolbelt slot, for gear and potions. */
   slot?: string;
+  /** True for the bonus of wearing several pieces of an equipment set, which no single slot gives. */
+  set?: boolean;
 }
 
 export interface ActiveBonus {
@@ -121,6 +123,7 @@ export function collectBonuses(context: ProgressContext): ActiveBonus[] {
   for (const slots of Object.values(save.toolbelts ?? {})) {
     for (const [slot, { item }] of Object.entries(slots)) out.push(...itemBonuses(context, item, slot));
   }
+  out.push(...toolbeltSetBonuses(context));
 
   for (const bonus of data.Objects.MasteryGuildBonus ?? []) {
     const rewards = isRecord(bonus.Rewards) ? bonus.Rewards.Bonuses : null;
@@ -188,6 +191,26 @@ export function collectBonuses(context: ProgressContext): ActiveBonus[] {
     if (pet) out.push(...readBonusBlock(pet.Bonuses, { kind: 'pet', id: pet.Id, name: nameOf(pet, pet.Id) }, context));
   }
   return out;
+}
+
+/**
+ * Bonuses for wearing enough pieces of an equipment set in one skill's toolbelt (the Swift Set's Agility interval…).
+ * `swap` puts another item in one slot first, to see which sets that completes or breaks.
+ */
+export function toolbeltSetBonuses(context: ProgressContext, swap?: { entity: string; slot: string; item: string }): ActiveBonus[] {
+  const belts = Object.entries(context.save.toolbelts ?? {});
+  if (swap && !belts.some(([entity]) => entity === swap.entity)) belts.push([swap.entity, {}]);
+  return belts.flatMap(([entity, slots]) => {
+    const swapped = swap?.entity === entity ? swap : null;
+    const worn = new Set(Object.entries(slots).flatMap(([slot, { item }]) => (swapped && shortId(slot) === swapped.slot ? [] : [shortId(item)])));
+    if (swapped) worn.add(shortId(swapped.item));
+    return (context.data.Objects.EquipmentSetBonus ?? []).flatMap((set) => {
+      const pieces = (Array.isArray(set.Items) ? set.Items : []).filter((item) => typeof item === 'string' && worn.has(shortId(item))).length;
+      return (Array.isArray(set.Bonuses) ? set.Bonuses as { ItemCount?: unknown; Modifiers?: unknown }[] : [])
+        .filter((bonus) => typeof bonus.ItemCount === 'number' && bonus.ItemCount > 0 && bonus.ItemCount <= pieces)
+        .flatMap((bonus) => readBonusBlock(bonus.Modifiers, { kind: 'gear', id: set.Id, name: nameOf(set, set.Id), set: true }, context));
+    });
+  });
 }
 
 /** Hunting journal levels run to 25; the XP for a level follows the game's curve (from the Melvor Idle 2 wiki's Hunting mechanics). */
