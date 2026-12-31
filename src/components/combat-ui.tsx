@@ -453,7 +453,7 @@ export function OverviewTable({ rows, goal, tab, onOpen }: {
         <td>{formatGp(row.gpPerHour)}</td>
         <td>{formatGp(row.xpPerHour)}</td>
         <td className={row.biggestHit >= row.hpAtAutoEat ? 'cbt-bad' : ''}>{formatWhole(row.biggestHit)} <small className="cbt-muted">/ {formatWhole(row.hpAtAutoEat)}</small></td>
-        <td className="cbt-muted">{row.loadout}</td>
+        <td className="cbt-muted">{row.loadout}{row.stance && <small>, switch to {row.stance}</small>}</td>
       </tr>)}</tbody>
     </table>
     {hidden > 0 && <button type="button" className="cbt-chip-button" onClick={() => setShowLocked(!showLocked)}>

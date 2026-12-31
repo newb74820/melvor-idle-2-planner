@@ -11,7 +11,7 @@ import { Acquirer, type Acquisition, type ActionRateFinder, type SourceTiming } 
 import { combatData, short, type AreaDef, type CombatData, type Requirements } from './data.ts';
 import { estimate, eventCount, goalValue, type Estimate, type Goal, type Preference } from './estimate.ts';
 import { itemValue } from './loot.ts';
-import type { FightContext, Setup } from './fighter.ts';
+import { resolveStance, type FightContext, type Setup } from './fighter.ts';
 import { combatProfile, COMBAT_SKILLS, type CombatProfile } from './profile.ts';
 import {
   buildPool, cloneSetup, COMBAT_STYLES, levelsMet, Searcher, setupItems, setupKey, slotLabel, styleOf, weaponStyle,
@@ -159,6 +159,8 @@ export interface OverviewRow {
   biggestHit: number;
   hpAtAutoEat: number;
   loadout: string;
+  /** The stance to switch that loadout to for this goal, when it is not the saved one. */
+  stance: string | null;
   task: { master: string; done: number; total: number; hoursLeft: number | null } | null;
 }
 
@@ -719,10 +721,24 @@ export function describeLoadout(data: CombatData, setup: Setup): string {
   return extra ? `${weapon} + ${extra}` : weapon;
 }
 
+/**
+ * A loadout in the stances worth trying for a goal, the saved one first. The stance decides which skill gets the
+ * XP (Stab trains Attack, Crush Strength, Block Defence), so for one skill's XP every stance of the weapon counts.
+ * `stance` names the one to switch to, or is null for the saved one.
+ */
+export function stancesToTry(data: CombatData, setup: Setup, goal: Goal): { setup: Setup; stance: string | null }[] {
+  const saved = { setup, stance: null };
+  if (goal.kind !== 'xp' || goal.skill === 'All') return [saved];
+  const { stance: current, options } = resolveStance(data, setup);
+  return [saved, ...options.filter((id) => id !== current.id && data.stances.has(id))
+    .map((id) => ({ setup: { ...setup, stance: id }, stance: data.stances.get(id)!.name }))];
+}
+
 /** Where to train, dungeons or Slayer tasks, ranked by the goal with the best of your own loadouts. */
 export function overview(session: CombatSession, tab: 'train' | 'dungeons' | 'slayer', options: CombatOptions): OverviewRow[] {
   const data = session.data;
-  const own = session.ownLoadouts();
+  const own = session.ownLoadouts().flatMap(({ title, setup }) =>
+    stancesToTry(data, setup, options.goal).map((entry) => ({ title, ...entry })));
   const targets: Target[] = tab === 'dungeons'
     ? [...data.areas.values()].filter((area) => area.kind === 'dungeon' && area.waves.length > 0).map((area) => ({ kind: 'dungeon', id: area.id }))
     : tab === 'slayer'
@@ -735,13 +751,13 @@ export function overview(session: CombatSession, tab: 'train' | 'dungeons' | 'sl
     if (!found) continue;
     const onSlayerTask = resolveSlayer(session, target, options);
     const context = session.fightContext(found.area, onSlayerTask);
-    let best: { title: string; result: Estimate; value: number } | null = null;
-    for (const { title, setup } of own) {
+    let best: { title: string; stance: string | null; result: Estimate; value: number } | null = null;
+    for (const { title, setup, stance } of own) {
       const result = estimate(context, setup, found.encounter);
       const value = goalValue(result, options.goal);
       const ok = result.safe && result.problems.length === 0;
       const bestOk = best ? best.result.safe && best.result.problems.length === 0 : false;
-      if (!best || (ok && !bestOk) || (ok === bestOk && value > best.value)) best = { title, result, value };
+      if (!best || (ok && !bestOk) || (ok === bestOk && value > best.value)) best = { title, stance, result, value };
     }
     if (!best) continue;
     const info = targetInfo(session, target, found.area);
@@ -761,6 +777,7 @@ export function overview(session: CombatSession, tab: 'train' | 'dungeons' | 'sl
       biggestHit: best.result.biggestHit,
       hpAtAutoEat: best.result.hpAtAutoEat,
       loadout: best.title,
+      stance: best.stance,
       task: task ? { ...task, hoursLeft: killsPerHour > 0 ? (task.total - task.done) / killsPerHour : null } : null,
     });
   }

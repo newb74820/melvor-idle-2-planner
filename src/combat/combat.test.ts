@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { formatDuration, formatGp, formatRate } from '../components/combat-ui';
 import { parseGameData } from '../gamedata/game-data';
 import { decodeCompressedSave } from '../save/decoder';
-import type { EquipItem } from './data';
-import { acquireTimes, analyze, catalog, CombatSession, defaultOptions, detail, overview } from './engine';
+import type { CombatData, EquipItem } from './data';
+import { acquireTimes, analyze, catalog, CombatSession, defaultOptions, detail, overview, stancesToTry } from './engine';
 import { combatLevel, guildRates } from './guild-rates';
 import { costKey, goalKey, questTimes } from './quest-times';
 import { adviceTimes, quickestWins, unlockKey } from './advice-times';
@@ -15,7 +15,7 @@ import type { EnemyFacts } from '../gamedata/combat-tasks';
 import { bonusesFor, collectBonuses } from '../gamedata/bonuses';
 import { guildPlan } from '../gamedata/skill-setup';
 import { goalValue, score, type Estimate } from './estimate';
-import { hitChance, resistance, type Derived, type FighterBase } from './fighter';
+import { emptySetup, hitChance, resistance, type Derived, type FighterBase } from './fighter';
 import { ammoNeeded, setupItems } from './search';
 import { simulate } from './simulate';
 
@@ -64,6 +64,20 @@ describe('combat formulas', () => {
     const hungry = { ...safe, runsPerHour: 10.2, foodPerHour: 300 } as Estimate;
     expect(score(safe, { kind: 'runs' }, 'food')).toBeGreaterThan(score(hungry, { kind: 'runs' }, 'food'));
     expect(score(hungry, { kind: 'runs' }, 'fastest')).toBeGreaterThan(score(safe, { kind: 'runs' }, 'fastest'));
+  });
+
+  it('tries every stance of the weapon when the goal is one skill, since the stance decides what is trained', () => {
+    const data = {
+      equipment: new Map([['Sword', { weapon: { type: 'Sword' } }]]),
+      weaponTypes: new Map([['Sword', ['Stab', 'Slash', 'Block']]]),
+      stances: new Map(['Stab', 'Slash', 'Block'].map((id) => [id, { id, name: id }])),
+    } as unknown as CombatData;
+    const setup = { ...emptySetup(), equipment: { Weapon: 'Sword' }, stance: 'Slash' };
+    const tried = stancesToTry(data, setup, { kind: 'xp', skill: 'Defence' });
+    expect(tried.map((entry) => entry.setup.stance)).toEqual(['Slash', 'Stab', 'Block']);
+    expect(tried.map((entry) => entry.stance)).toEqual([null, 'Stab', 'Block']);
+    expect(stancesToTry(data, setup, { kind: 'runs' })).toEqual([{ setup, stance: null }]);
+    expect(stancesToTry(data, setup, { kind: 'xp', skill: 'All' })).toEqual([{ setup, stance: null }]);
   });
 
   it('formats rates, gold and durations for the page', () => {
